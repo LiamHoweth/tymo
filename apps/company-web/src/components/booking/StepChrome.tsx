@@ -36,18 +36,22 @@ export function BackButton({ action, children }: { action: () => Promise<void>; 
 /**
  * Dark court-grid band at the top of each step: facility, "Step 2 of 5",
  * a five-part progress rule, back control, and the step's display title.
+ * Pages outside the booking steps (memberships) pass `kicker` instead of a
+ * step: it replaces the step count and hides the progress rule.
  */
 export function StepHeader({
   facility,
-  step,
+  step = 0,
   preview,
+  kicker,
   title,
   back,
   children,
 }: {
   facility: Pick<FacilityPublic, "slug" | "name" | "brand">;
-  step: number;
+  step?: number;
   preview?: boolean;
+  kicker?: string;
   title: DisplayLine[];
   back?: ReactNode;
   children?: ReactNode;
@@ -61,10 +65,10 @@ export function StepHeader({
             <span className="truncate text-[14px] font-semibold">{facility.name}</span>
           </Link>
           <p className="kicker shrink-0 text-white/75">
-            {preview ? "Booking preview" : `Step ${step} of ${STEP_COUNT}`}
+            {kicker ?? (preview ? "Booking preview" : `Step ${step} of ${STEP_COUNT}`)}
           </p>
         </div>
-        {preview ? null : (
+        {preview || kicker ? null : (
           <div aria-hidden className="mt-2 grid grid-cols-5 gap-1.5">
             {Array.from({ length: STEP_COUNT }, (_, i) => (
               <span key={i} className={cn("h-1 rounded-full", i < step ? "bg-accent" : "bg-white/20")} />

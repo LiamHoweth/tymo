@@ -18,6 +18,7 @@ export interface DetailsState {
 
 export type SendResult =
   | { ok: true; href: string }
-  | { ok: false; error: SubmitErrorCode; message: string; href?: string };
+  /** rate_limited: too many sends from this connection; nothing was sent, retry later. */
+  | { ok: false; error: SubmitErrorCode | "rate_limited"; message: string; href?: string };
 
 export type CancelResult = { ok: true; message: string } | { ok: false; message: string };
