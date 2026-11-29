@@ -60,6 +60,7 @@ export default async function ReviewAndSend(props: PageProps<"/book/[slug]/c/[ch
         paymentHref={`${base}/payment`}
         summary={{ title: checkout.resourceName, when: checkout.whenLabel, price, expiresAt: checkout.expiresAt }}
         alreadyConfirmed={search.redirect_status === "succeeded"}
+        returnedFailed={search.redirect_status === "failed"}
       />
       <FacilityFooter facility={facility} barSpace />
     </SentGuard>

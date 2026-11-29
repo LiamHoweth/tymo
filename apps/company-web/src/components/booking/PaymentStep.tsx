@@ -252,7 +252,9 @@ function StripeCardForm({
               onLoadError={() => setLoadFailed(true)}
               options={{
                 layout: "tabs",
-                wallets: { applePay: "never", googlePay: "never" },
+                // Apple Pay / Google Pay show where the device and the facility's
+                // registered domain support them; Link stays off (no saved-card prompt).
+                wallets: { applePay: "auto", googlePay: "auto", link: "never" },
                 fields: { billingDetails: { name: "never", email: "never" } },
               }}
             />

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink, Display, Marquee, Notice, Spark } from "@tymo/ui";
+import { hasPublicPlans } from "@/app/_lib/memberships";
 import { publicPreview } from "@/app/_lib/public-preview";
 import { groupAnchor } from "@/components/booking/anchors";
 import { callTheDesk, capitalize, deskPhone } from "@/components/booking/copy";
@@ -25,7 +26,11 @@ const PREVIEW_STEPS = [
 /** Booking page landing: whose page this is, what can be booked, and what it costs. */
 export default async function FacilityLanding(props: PageProps<"/book/[slug]">) {
   const { slug } = await props.params;
-  const [facility, groups] = await Promise.all([getFacility(slug), getFieldGroups(slug)]);
+  const [facility, groups, sellsMemberships] = await Promise.all([
+    getFacility(slug),
+    getFieldGroups(slug),
+    hasPublicPlans(slug),
+  ]);
   if (!facility) notFound();
   const phone = deskPhone(facility);
   const fieldsHref = `/book/${slug}/fields`;
@@ -62,10 +67,17 @@ export default async function FacilityLanding(props: PageProps<"/book/[slug]">) 
                   ? "Booking preview for a fictional facility. Browse sample rates and times. Checkout is disabled."
                   : "Pick a field and a time. The front desk confirms, then your card is charged."}
               </p>
-              <ButtonLink href={fieldsHref} size="lg" className="mt-8">
-                {publicPreview ? "See fields and times" : "Book a field"}
-                {publicPreview ? null : <ArrowRight className="h-5 w-5" />}
-              </ButtonLink>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <ButtonLink href={fieldsHref} size="lg">
+                  {publicPreview ? "See fields and times" : "Book a field"}
+                  {publicPreview ? null : <ArrowRight className="h-5 w-5" />}
+                </ButtonLink>
+                {sellsMemberships ? (
+                  <ButtonLink href={`/book/${slug}/memberships`} size="lg" variant="ghostDark">
+                    Memberships
+                  </ButtonLink>
+                ) : null}
+              </div>
             </div>
           </div>
         </section>

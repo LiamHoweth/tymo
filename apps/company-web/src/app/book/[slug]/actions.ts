@@ -4,6 +4,8 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import type { CancelResult, ContinueState, DetailsState, SendResult } from "@/components/booking/action-types";
 import {
+  SEND_RATE_LIMITED_COPY,
+  START_RATE_LIMITED_COPY,
   cancelErrorCopy,
   startCheckoutErrorCopy,
   submitErrorCopy,
@@ -12,6 +14,7 @@ import { compactRange, clock } from "@/components/booking/time";
 import { phoneDigits, validateDetails, type DetailsValues } from "@/components/booking/validate";
 import { formatCents } from "@tymo/shared/format";
 import { requireBookingAccess } from "@/app/_lib/public-preview";
+import { LIMITS, withinLimit } from "@/app/_lib/throttle";
 import {
   checkoutFromHold,
   clearCheckout,
@@ -60,6 +63,7 @@ export async function continueToCheckout(slug: string, prev: ContinueState, data
   if (!resourceId || !startsAt || !Number.isFinite(durationMinutes)) {
     return { error: "Pick a start time first.", attempt };
   }
+  if (!(await withinLimit(LIMITS.checkoutStart))) return { error: START_RATE_LIMITED_COPY, attempt };
 
   let result;
   try {
@@ -128,6 +132,9 @@ export async function saveDetails(slug: string, token: string, prev: DetailsStat
  */
 export async function sendRequest(slug: string, token: string, input: { fakeCardNumber?: string }): Promise<SendResult> {
   requireBookingAccess();
+  if (!(await withinLimit(LIMITS.checkoutSend))) {
+    return { ok: false, error: "rate_limited", message: SEND_RATE_LIMITED_COPY };
+  }
   const facility = await facilityOrHome(slug);
   const checkout = await readCheckout(token);
   const range = checkout

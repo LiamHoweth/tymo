@@ -16,6 +16,7 @@
     "@tymo/shared": "*",
     "@tymo/ui": "*",
     "@tymo/company": "*",
+    "@tymo/platform": "*",
     "@stripe/react-stripe-js": "^7.1.0",
     "@stripe/stripe-js": "^10.3.0",
     "luxon": "^3.7.2",

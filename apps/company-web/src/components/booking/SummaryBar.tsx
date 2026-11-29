@@ -7,6 +7,7 @@ import { cn } from "@tymo/shared/cn";
  * lg it becomes a card in the right column with the field name on top.
  */
 export function SummaryBar({
+  label = "Your booking",
   title,
   when,
   price,
@@ -16,6 +17,8 @@ export function SummaryBar({
   footer,
   className,
 }: {
+  /** Names the card for screen readers and its kicker ("Your membership"). */
+  label?: string;
   /** Field name ("N1 · Half A"); shown on the large card. */
   title?: ReactNode;
   /** "Sat, Dec 5 · 5:00–6:30 PM CT" */
@@ -31,7 +34,7 @@ export function SummaryBar({
 }) {
   return (
     <aside
-      aria-label="Your booking"
+      aria-label={label}
       className={cn("fixed inset-x-0 bottom-0 z-30 lg:static lg:inset-auto lg:z-auto", className)}
     >
       <div
@@ -44,7 +47,7 @@ export function SummaryBar({
         {message ? <div className="mb-3">{message}</div> : null}
         <div className="mx-auto flex max-w-6xl items-center gap-4 lg:block">
           <div className="min-w-0 flex-1">
-            <p className="kicker mb-3 hidden text-white/55 lg:block">Your booking</p>
+            <p className="kicker mb-3 hidden text-white/55 lg:block">{label}</p>
             {title ? <p className="display mb-3 hidden text-[1.65rem] leading-[0.95] lg:block">{title}</p> : null}
             <p className="text-[13px] leading-snug text-white/75 lg:text-[15px] lg:text-white/85">
               {typeof when === "string"

@@ -21,7 +21,8 @@ import type {
 } from "@tymo/shared/types";
 import { withTenant, type Tx } from "@tymo/db";
 import { bookings, customers, unitOccupancy } from "@tymo/db/schema";
-import { applicationFeeCents, getPaymentProvider } from "@tymo/platform/payments";
+import { getPaymentProvider } from "@tymo/platform/payments";
+import { platformFeeCents, resolveFeeBps } from "@tymo/platform/payments/fees";
 import type { HoldInfo } from "@tymo/platform/payments/types";
 import { writeAudit } from "./core/audit";
 import { computeDateChips, computeDayAvailability, isValidDuration, loadHours } from "./core/availability";
@@ -36,8 +37,14 @@ import {
   customerStatusLabel,
   deleteOccupancy,
   ensureFakeCaptured,
+  ledgerBookingPayment,
+  ledgerBookingRefund,
+  ledgerCanceled,
   liveHoldCount,
   lockBooking,
+  logPaymentError,
+  PAYMENT_TROUBLE,
+  refundMetadata,
   safeNotify,
   tenantBySlug,
   toFacilityPublic,
@@ -244,6 +251,7 @@ export async function startCheckout(
           startsAt: start,
           endsAt: end,
           priceCents: slot.priceCents,
+          currency: (t.currency || "usd").toLowerCase(),
           checkoutToken,
           checkoutExpiresAt: expiresAt,
           createdAt: now,
@@ -323,6 +331,7 @@ async function abandonOne(tx: Tx, b: BookingRow, now: Date, reason: string): Pro
       ...bump(now),
     })
     .where(eq(bookings.id, b.id));
+  await ledgerCanceled(tx, b.tenantId, b.paymentIntentId, now);
   await writeAudit(tx, {
     tenantId: b.tenantId,
     actorType: "customer",
@@ -397,7 +406,7 @@ async function ensurePaymentHold(
   b: BookingRow,
 ): Promise<{ ok: true; paymentIntentId: string; clientSecret: string | null } | { ok: false; message: string }> {
   const provider = await getPaymentProvider();
-  if (provider.mode === "stripe" && !t.stripeAccountId) return { ok: false, message: "Payouts are not set up for this facility." };
+  if (provider.mode === "stripe" && !t.stripeAccountId) return { ok: false, message: "This facility can't take online payments yet." };
   const details = await withTenant(t.id, async (tx) => {
     const resource = await getResource(tx, t.id, b.resourceId);
     const [c] = b.customerId
@@ -405,7 +414,7 @@ async function ensurePaymentHold(
       : [];
     return { resource, customer: c ?? null };
   });
-  const fee = applicationFeeCents(b.priceCents, env.tymoFeeBps);
+  const fee = platformFeeCents(b.priceCents, resolveFeeBps(t.platformFeeBps, env.tymoFeeBps), t.platformFeeFixedCents);
   let created: { paymentIntentId: string; clientSecret: string | null };
   try {
     created = await provider.createHold({
@@ -419,7 +428,8 @@ async function ensurePaymentHold(
       idempotencyKey: `hold-${b.id}`,
     });
   } catch (err) {
-    return { ok: false, message: err instanceof Error ? err.message : "Payment setup failed" };
+    logPaymentError(`create hold for ${b.id}`, err);
+    return { ok: false, message: PAYMENT_TROUBLE };
   }
   if (b.paymentIntentId !== created.paymentIntentId) {
     await withTenant(t.id, async (tx) => {
@@ -453,7 +463,10 @@ export async function preparePayment(slug: string, checkoutToken: string): Promi
   if (!hold.ok) return { ok: false, error: "payment_error", message: hold.message };
   const provider = await getPaymentProvider();
   if (provider.mode === "stripe") {
-    if (!hold.clientSecret || !t.stripeAccountId) return { ok: false, error: "payment_error", message: "No client secret" };
+    if (!hold.clientSecret || !t.stripeAccountId) {
+      logPaymentError(`prepare payment for ${b.id}`, "no client secret returned");
+      return { ok: false, error: "payment_error", message: PAYMENT_TROUBLE };
+    }
     return { ok: true, mode: "stripe", clientSecret: hold.clientSecret, stripeAccountId: t.stripeAccountId };
   }
   return { ok: true, mode: "fake" };
@@ -513,7 +526,8 @@ export async function submitRequest(slug: string, input: SubmitRequestInput): Pr
       info = await provider.getHold({ stripeAccountId: t.stripeAccountId, paymentIntentId });
     }
   } catch (err) {
-    return { ok: false, error: "payment_error", message: err instanceof Error ? err.message : "Payment check failed" };
+    logPaymentError(`check hold for ${b.id}`, err);
+    return { ok: false, error: "payment_error", message: PAYMENT_TROUBLE };
   }
   if (info.status !== "authorized") {
     // The booking stays checking_out so the customer can retry with another card.
@@ -523,7 +537,8 @@ export async function submitRequest(slug: string, input: SubmitRequestInput): Pr
     if (info.status === "requires_payment_method" || info.status === "requires_action") {
       return { ok: false, error: "card_not_confirmed" };
     }
-    return { ok: false, error: "payment_error", message: `Payment is ${info.status}` };
+    logPaymentError(`submit ${b.id}`, `payment is ${info.status}`);
+    return { ok: false, error: "payment_error", message: "This payment can't be used anymore. Go back and start again." };
   }
 
   const captureBefore = info.captureBefore ? new Date(info.captureBefore) : null;
@@ -560,6 +575,12 @@ export async function submitRequest(slug: string, input: SubmitRequestInput): Pr
         ...bump(now),
       })
       .where(eq(bookings.id, locked.id));
+    await ledgerBookingPayment(tx, t, locked, "authorized", {
+      now,
+      paymentIntentId,
+      cardBrand: info.cardBrand,
+      cardLast4: info.cardLast4,
+    });
     await writeAudit(tx, {
       tenantId: t.id,
       actorType: "customer",
@@ -670,10 +691,12 @@ export async function cancelByToken(slug: string, publicToken: string): Promise<
       if (b.paymentIntentId) {
         try {
           await provider.cancel({ stripeAccountId: t.stripeAccountId, paymentIntentId: b.paymentIntentId, idempotencyKey: `cancel-${b.id}` });
-        } catch {
+        } catch (err) {
+          logPaymentError(`release hold for ${b.id}`, err);
           return { ok: false, error: "payment_error" };
         }
       }
+      await ledgerCanceled(tx, t.id, b.paymentIntentId, now);
       await deleteOccupancy(tx, t.id, b.id);
       await tx
         .update(bookings)
@@ -708,9 +731,14 @@ export async function cancelByToken(slug: string, publicToken: string): Promise<
             amountCents: amount,
             refundApplicationFee: true,
             idempotencyKey: `refund-${b.id}-customer`,
+            metadata: refundMetadata(t.id, { booking_id: b.id, initiated_by: "customer" }),
           })
-          .catch((err: unknown) => ({ ok: false as const, reason: String(err) }));
-        if (!refund.ok) return { ok: false, error: "payment_error" };
+          .catch((err: unknown) => ({ ok: false as const, reason: err instanceof Error ? err.message : String(err) }));
+        if (!refund.ok) {
+          logPaymentError(`customer refund for ${b.id}`, refund.reason);
+          return { ok: false, error: "payment_error" };
+        }
+        await ledgerBookingRefund(tx, t, b, { refundId: refund.refundId, amountCents: refund.amountRefundedCents, initiatedByUserId: null }, now);
       }
       await deleteOccupancy(tx, t.id, b.id);
       await tx

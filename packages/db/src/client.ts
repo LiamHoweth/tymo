@@ -151,6 +151,13 @@ export async function createTestDbHandle(): Promise<DbHandle> {
 /** Every table in the public schema, for wiping test data between cases. */
 export async function truncateAll(handle: DbHandle): Promise<void> {
   const tables = [
+    "rate_limit_buckets",
+    "payment_disputes",
+    "payment_refunds",
+    "payouts",
+    "payment_transactions",
+    "memberships",
+    "membership_plans",
     "email_outbox",
     "audit_log",
     "unit_occupancy",

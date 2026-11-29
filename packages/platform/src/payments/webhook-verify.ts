@@ -8,20 +8,41 @@ export class WebhookVerificationError extends Error {
   }
 }
 
+/** Stripe's recommended replay window: reject signatures older than five minutes. */
+export const WEBHOOK_TOLERANCE_SECONDS = 300;
+
 /**
- * Verify a Stripe webhook against the endpoint's signing secret and parse
+ * Verify a Stripe webhook against the endpoint signing secret(s) and parse
  * it. Needs the raw request body exactly as received (no JSON round trip).
- * Throws WebhookVerificationError when the secret is missing, the header is
- * missing, or the signature/timestamp doesn't check out.
+ * Several secrets let the Connect endpoint, an optional platform endpoint
+ * and a secret being rolled all verify; the first that matches wins.
+ * Throws WebhookVerificationError when no secret is configured, the header
+ * is missing, no secret's signature matches (or the timestamp is outside
+ * the tolerance), or the signed body isn't JSON. Messages never include the
+ * body, the header or a secret.
  */
-export function verifyStripeWebhook(rawBody: string, signature: string | null, secret: string): Stripe.Event {
-  if (!secret) throw new WebhookVerificationError("STRIPE_WEBHOOK_SECRET is not set.");
+export function verifyStripeWebhook(rawBody: string, signature: string | null, secrets: string | string[]): Stripe.Event {
+  const candidates = (Array.isArray(secrets) ? secrets : [secrets]).map((s) => s.trim()).filter(Boolean);
+  if (candidates.length === 0) throw new WebhookVerificationError("STRIPE_WEBHOOK_SECRET is not set.");
   if (!signature) throw new WebhookVerificationError("Missing Stripe-Signature header.");
-  try {
-    return Stripe.webhooks.constructEvent(rawBody, signature, secret);
-  } catch (err) {
-    throw new WebhookVerificationError(err instanceof Error ? err.message : "Invalid Stripe signature.");
+  let lastReason = "Invalid Stripe signature.";
+  for (const secret of candidates) {
+    try {
+      return Stripe.webhooks.constructEvent(rawBody, signature, secret, WEBHOOK_TOLERANCE_SECONDS);
+    } catch (err) {
+      if (isSignatureError(err)) {
+        lastReason = err instanceof Error && err.message ? err.message : lastReason;
+        continue;
+      }
+      // The signature checked out but the body didn't parse; another secret won't help.
+      throw new WebhookVerificationError("Webhook body is not valid JSON.");
+    }
   }
+  throw new WebhookVerificationError(lastReason);
+}
+
+function isSignatureError(err: unknown): boolean {
+  return !!err && typeof err === "object" && (err as { type?: unknown }).type === "StripeSignatureVerificationError";
 }
 
 /** The connected account an event is about: Connect events carry `account`; account.updated also has it as the object id. */

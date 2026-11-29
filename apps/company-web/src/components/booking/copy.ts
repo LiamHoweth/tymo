@@ -67,6 +67,51 @@ export const LOAD_FAILED_COPY = "Couldn't load. Check your signal and try again.
 export const SEND_DROPPED_COPY =
   "Your connection dropped. Tap Check again to see if it went through. It won't send twice.";
 export const ALREADY_SENT_COPY = "This request is already sent.";
+export const START_RATE_LIMITED_COPY = "Too many tries from this connection. Wait a few minutes, then try again.";
+export const SEND_RATE_LIMITED_COPY =
+  "Too many tries from this connection. Wait a few minutes, then tap Send request again. You haven't been charged.";
+export const AUTH_FAILED_COPY =
+  "Your bank couldn't confirm it was you, so your card wasn't held. You haven't been charged. Try again or use another card.";
+
+/** The parts of a Stripe.js error the copy depends on. */
+export interface CardErrorLike {
+  type?: string;
+  code?: string;
+  decline_code?: string;
+  message?: string;
+}
+
+/**
+ * A card problem from Stripe.js (confirming the hold) in plain words: what
+ * happened, that no money moved, and what to do. Never echoes raw API text
+ * for declines, since banks' reasons can read as alarming or wrong.
+ */
+export function cardErrorCopy(error: CardErrorLike): string {
+  switch (error.code) {
+    case "payment_intent_authentication_failure":
+    case "setup_intent_authentication_failure":
+      return AUTH_FAILED_COPY;
+    case "expired_card":
+      return "Your card has expired. Use another card. You haven't been charged.";
+    case "incorrect_cvc":
+    case "invalid_cvc":
+      return "The security code didn't match. Check the 3 or 4 digits on your card and try again. You haven't been charged.";
+    case "incorrect_number":
+    case "invalid_number":
+      return "That card number isn't right. Check it and try again. You haven't been charged.";
+    case "processing_error":
+      return "The card processor had a problem. You haven't been charged. Try again in a moment.";
+    case "card_declined":
+      return error.decline_code === "insufficient_funds"
+        ? "Your card was declined for insufficient funds. Try another card. You haven't been charged."
+        : CARD_DECLINED_COPY;
+  }
+  if (error.type === "card_error") return CARD_DECLINED_COPY;
+  if (error.type === "validation_error" && error.message) {
+    return `${error.message.replace(/\.?$/, ".")} You haven't been charged.`;
+  }
+  return "The card check didn't go through. You haven't been charged. Try again.";
+}
 
 export type SubmitErrorCode = Extract<SubmitRequestResult, { ok: false }>["error"];
 

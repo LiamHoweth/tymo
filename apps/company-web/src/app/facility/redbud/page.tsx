@@ -6,6 +6,7 @@ import { BrandScope, ButtonLink, Notice, TymoMark } from "@tymo/ui";
 import { env } from "@tymo/shared/env";
 import { formatRate } from "@tymo/shared/format";
 import type { FieldGroup } from "@tymo/shared/types";
+import { hasPublicPlans } from "@/app/_lib/memberships";
 import { publicPreview } from "@/app/_lib/public-preview";
 import { getFacility, getFieldGroups } from "@/app/book/[slug]/_lib/engine";
 import { groupAnchor } from "@/components/booking/anchors";
@@ -20,10 +21,15 @@ export const metadata: Metadata = {
 };
 
 const bookingHref = "/book/redbud";
+const membershipsHref = "/book/redbud/memberships";
 
 export default async function RedbudFacilityPage() {
   await connection();
-  const [facility, groups] = await Promise.all([getFacility("redbud"), getFieldGroups("redbud")]);
+  const [facility, groups, sellsMemberships] = await Promise.all([
+    getFacility("redbud"),
+    getFieldGroups("redbud"),
+    hasPublicPlans("redbud"),
+  ]);
   if (!facility) notFound();
 
   const canBrowse = facility.bookingsEnabled && groups.length > 0;
@@ -47,6 +53,11 @@ export default async function RedbudFacilityPage() {
             <a href="#fields" className="inline-flex min-h-11 items-center text-sm font-semibold text-white/85 hover:text-white">
               Fields and rates
             </a>
+            {sellsMemberships ? (
+              <Link href={membershipsHref} className="inline-flex min-h-11 items-center text-sm font-semibold text-white/85 hover:text-white">
+                Memberships
+              </Link>
+            ) : null}
             {canBrowse ? (
               <div className="hidden sm:block">
                 <ButtonLink href={bookingHref} variant="ghostDark">{bookingLabel}</ButtonLink>
@@ -67,8 +78,13 @@ export default async function RedbudFacilityPage() {
               <p className="mt-6 max-w-[34ch] text-base leading-relaxed text-white/85 sm:text-lg">
                 Explore indoor turf, outdoor turf and natural grass fields for practices, scrimmages and games.
               </p>
-              {canBrowse ? (
-                <ButtonLink href={bookingHref} size="lg" className="mt-7">{bookingLabel}</ButtonLink>
+              {canBrowse || sellsMemberships ? (
+                <div className="mt-7 flex flex-wrap gap-3">
+                  {canBrowse ? <ButtonLink href={bookingHref} size="lg">{bookingLabel}</ButtonLink> : null}
+                  {sellsMemberships ? (
+                    <ButtonLink href={membershipsHref} size="lg" variant="ghostDark">See memberships</ButtonLink>
+                  ) : null}
+                </div>
               ) : null}
             </div>
             <FacilityPhoto />

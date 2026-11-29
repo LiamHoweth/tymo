@@ -8,13 +8,13 @@ import { Notice, buttonClass } from "@tymo/ui";
 import { cn } from "@tymo/shared/cn";
 import type { SendResult } from "./action-types";
 import { useCheckout } from "./CheckoutProvider";
-import { CARD_DECLINED_COPY, SEND_DROPPED_COPY, type SubmitErrorCode } from "./copy";
+import { AUTH_FAILED_COPY, SEND_DROPPED_COPY, cardErrorCopy, type SubmitErrorCode } from "./copy";
 import type { CheckoutSummary } from "./DetailsForm";
 import { HoldTimer } from "./HoldTimer";
 import { StepFrame } from "./StepChrome";
 import { SummaryBar, barButtonClass } from "./SummaryBar";
 
-type Failure = { code: SubmitErrorCode | "dropped"; message: string; href?: string };
+type Failure = { code: SubmitErrorCode | "rate_limited" | "dropped"; message: string; href?: string };
 
 interface Props {
   sendAction: (input: { fakeCardNumber?: string }) => Promise<SendResult>;
@@ -30,6 +30,8 @@ interface Props {
   summary: CheckoutSummary;
   /** Stripe sent the renter back from an authentication page with the card already held. */
   alreadyConfirmed: boolean;
+  /** Stripe sent the renter back from an authentication page that failed or was abandoned. */
+  returnedFailed?: boolean;
 }
 
 /** Step 5 of 5: everything they're agreeing to, the policy boxes, and Send request. */
@@ -57,12 +59,15 @@ function Review({
   paymentHref,
   summary,
   alreadyConfirmed,
+  returnedFailed,
   stripe,
 }: Props & { stripe: ReturnType<typeof useStripe> }) {
   const { card, setCard, mode, markSent } = useCheckout();
   const router = useRouter();
   const [sending, setSending] = useState(false);
-  const [failure, setFailure] = useState<Failure | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(
+    returnedFailed && !alreadyConfirmed ? { code: "card_not_confirmed", message: AUTH_FAILED_COPY } : null,
+  );
   const [confirmed, setConfirmed] = useState(alreadyConfirmed);
   const confirmedRef = useRef(alreadyConfirmed);
   const inFlight = useRef(false);
@@ -100,14 +105,14 @@ function Review({
           redirect: "if_required",
         });
         if (error) {
+          // 3-D Secure runs in place (redirect: "if_required"); a failed or closed
+          // authentication lands here, as does a decline. No hold exists either way.
+          const authFailed = error.code === "payment_intent_authentication_failure";
           const declined = error.type === "card_error" || error.type === "validation_error";
           setCard(null);
           setFailure({
-            code: declined ? "card_declined" : "payment_error",
-            message:
-              error.code === "card_declined" || !error.message
-                ? CARD_DECLINED_COPY
-                : `${error.message.replace(/\.?$/, ".")} You haven't been charged.`,
+            code: authFailed ? "card_not_confirmed" : declined ? "card_declined" : "payment_error",
+            message: cardErrorCopy(error),
           });
           stop();
           return;
@@ -211,7 +216,11 @@ function Review({
       <div className="max-w-2xl space-y-6">
         {failure ? (
           <div ref={failureRef}>
-            <Notice tone={failure.code === "dropped" ? "warn" : "danger"} live="assertive" actions={failureActions}>
+            <Notice
+              tone={failure.code === "dropped" || failure.code === "rate_limited" ? "warn" : "danger"}
+              live="assertive"
+              actions={failureActions}
+            >
               {failure.message}
             </Notice>
           </div>

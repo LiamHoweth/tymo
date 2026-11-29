@@ -16,11 +16,15 @@ export interface UnitMap {
 
 /** Every resource and unit of a tenant (a few dozen rows), sorted for display. */
 export async function loadUnitMap(tx: Tx, tenantId: string): Promise<UnitMap> {
-  const [resRows, unitRows, links] = await Promise.all([
-    tx.select().from(resources).where(eq(resources.tenantId, tenantId)).orderBy(asc(resources.sortOrder), asc(resources.code)),
-    tx.select().from(units).where(eq(units.tenantId, tenantId)).orderBy(asc(units.code)),
-    tx.select().from(resourceUnits).where(eq(resourceUnits.tenantId, tenantId)),
-  ]);
+  // Sequential on purpose: a transaction has one connection, and node-postgres
+  // deprecates overlapping queries on a client (removed in pg@9).
+  const resRows = await tx
+    .select()
+    .from(resources)
+    .where(eq(resources.tenantId, tenantId))
+    .orderBy(asc(resources.sortOrder), asc(resources.code));
+  const unitRows = await tx.select().from(units).where(eq(units.tenantId, tenantId)).orderBy(asc(units.code));
+  const links = await tx.select().from(resourceUnits).where(eq(resourceUnits.tenantId, tenantId));
   const unitCode = new Map(unitRows.map((u) => [u.id, u.code]));
   const unitsOf = new Map<string, string[]>();
   for (const link of links) {
