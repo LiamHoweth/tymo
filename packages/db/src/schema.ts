@@ -7,7 +7,8 @@
  *  - Row-level security on every table that has tenant_id, keyed on
  *    current_setting('app.tenant_id'), enforced for role tymo_app.
  *    Exceptions (no RLS, always filtered in code): tenants, users,
- *    staff_sessions, magic_links, stripe_events.
+ *    staff_sessions, magic_links, stripe_events, and rate_limit_buckets
+ *    (no tenant_id).
  *
  * Conventions: money in integer cents, instants as timestamptz (UTC),
  * local wall-clock times as 'HH:MM' text interpreted in tenants.time_zone,
@@ -70,6 +71,34 @@ export const paymentStatus = pgEnum("payment_status", [
   "partially_refunded",
 ]);
 
+/** A payment's state in Tymo's ledger (normalized from Stripe PaymentIntent status). */
+export const ledgerStatus = pgEnum("ledger_status", [
+  "pending", // created, customer has not finished paying
+  "requires_action", // 3DS / authentication in progress
+  "authorized", // held (manual capture), not charged yet
+  "succeeded", // money moved (captured)
+  "failed",
+  "canceled", // hold released or payment abandoned
+]);
+/** What a ledger payment is for. */
+export const paymentKind = pgEnum("payment_kind", ["booking", "membership"]);
+export const refundStatus = pgEnum("refund_status", ["pending", "requires_action", "succeeded", "failed", "canceled"]);
+export const payoutStatus = pgEnum("payout_status", ["pending", "in_transit", "paid", "failed", "canceled"]);
+export const membershipInterval = pgEnum("membership_interval", ["week", "month", "year"]);
+/** Stripe subscription statuses plus Tymo's own pending (checkout open) and expired (checkout never finished). */
+export const membershipStatus = pgEnum("membership_status", [
+  "pending",
+  "expired",
+  "incomplete",
+  "incomplete_expired",
+  "trialing",
+  "active",
+  "past_due",
+  "unpaid",
+  "paused",
+  "canceled",
+]);
+
 export const staffRole = pgEnum("staff_role", ["owner", "staff"]);
 export const blockKind = pgEnum("block_kind", ["one_time", "weekly", "closure"]);
 export const occupancyKind = pgEnum("occupancy_kind", ["hold", "booking", "block"]);
@@ -115,6 +144,24 @@ export const tenants = pgTable("tenants", {
   stripeChargesEnabled: boolean("stripe_charges_enabled").notNull().default(false),
   stripeDetailsSubmitted: boolean("stripe_details_submitted").notNull().default(false),
   statementDescriptor: text("statement_descriptor"),
+
+  // Payments configuration (additive, see docs/payments/PAYMENT_ARCHITECTURE.md).
+  /** ISO 4217, lower case. Charge currency for bookings and memberships. */
+  currency: text("currency").notNull().default("usd"),
+  /** ISO 3166-1 alpha-2, upper case. Country of the facility's Stripe account. */
+  country: text("country").notNull().default("US"),
+  /** Per-facility override of Tymo's fee in basis points; null = TYMO_FEE_BPS. */
+  platformFeeBps: integer("platform_fee_bps"),
+  /** Fixed part of Tymo's fee per one-time payment, minor units; not applied to subscriptions. */
+  platformFeeFixedCents: integer("platform_fee_fixed_cents").notNull().default(0),
+  stripePayoutsEnabled: boolean("stripe_payouts_enabled").notNull().default(false),
+  stripeRequirementsDue: text("stripe_requirements_due").array().notNull().default(sql`'{}'::text[]`),
+  stripeDisabledReason: text("stripe_disabled_reason"),
+  stripeAccountSyncedAt: ts("stripe_account_synced_at"),
+  /** Billing portal configuration created on the connected account. */
+  stripePortalConfigurationId: text("stripe_portal_configuration_id"),
+  /** When the company website domain was registered for Apple Pay / Google Pay. */
+  stripeWalletDomainAt: ts("stripe_wallet_domain_at"),
   createdAt: createdAt(),
 });
 
@@ -437,4 +484,224 @@ export const stripeEvents = pgTable("stripe_events", {
   accountId: text("account_id"),
   receivedAt: ts("received_at").notNull().defaultNow(),
   processedAt: ts("processed_at"),
+  /** Stripe's event.created. */
+  eventCreatedAt: ts("event_created_at"),
+  livemode: boolean("livemode"),
+  /** Id of the object the event is about (pi_, sub_, po_, ...). */
+  objectId: text("object_id"),
 });
+
+// ------------------------------------------------------------ payments ledger
+//
+// Tymo's copy of money movement on each facility's connected account, kept
+// in sync by the booking engine (immediately) and Stripe webhooks plus the
+// reconciliation sweep (authoritative). Stripe is the source of truth; these
+// rows exist for reporting, search and tenant-scoped access control.
+// `stripe_synced_at` is the instant of the Stripe snapshot last applied:
+// older snapshots never overwrite newer ones (out-of-order webhooks).
+
+export const membershipPlans = pgTable(
+  "membership_plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    name: text("name").notNull(),
+    description: text("description"),
+    priceCents: integer("price_cents").notNull(),
+    currency: text("currency").notNull().default("usd"),
+    interval: membershipInterval("interval").notNull().default("month"),
+    intervalCount: integer("interval_count").notNull().default(1),
+    active: boolean("active").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    /** Product and Price on the facility's connected account (created lazily). */
+    stripeProductId: text("stripe_product_id"),
+    stripePriceId: text("stripe_price_id"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    archivedAt: ts("archived_at"),
+  },
+  (t) => [index("membership_plans_tenant").on(t.tenantId, t.active)],
+);
+
+export const memberships = pgTable(
+  "memberships",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => membershipPlans.id),
+    customerId: uuid("customer_id")
+      .notNull()
+      .references(() => customers.id),
+    status: membershipStatus("status").notNull().default("pending"),
+    /** Opaque capability for the member's private page. */
+    publicToken: text("public_token").notNull().unique(),
+    /** Price snapshot at signup (plans can change later). */
+    priceCents: integer("price_cents").notNull(),
+    currency: text("currency").notNull().default("usd"),
+    interval: membershipInterval("interval").notNull(),
+    intervalCount: integer("interval_count").notNull().default(1),
+    stripeCheckoutSessionId: text("stripe_checkout_session_id").unique(),
+    stripeCustomerId: text("stripe_customer_id"),
+    stripeSubscriptionId: text("stripe_subscription_id").unique(),
+    currentPeriodStart: ts("current_period_start"),
+    currentPeriodEnd: ts("current_period_end"),
+    cancelAtPeriodEnd: boolean("cancel_at_period_end").notNull().default(false),
+    canceledAt: ts("canceled_at"),
+    endedAt: ts("ended_at"),
+    /** Last invoice outcome in words for staff ("Card declined"). */
+    lastPaymentError: text("last_payment_error"),
+    stripeSyncedAt: ts("stripe_synced_at"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    version: integer("version").notNull().default(0),
+  },
+  (t) => [
+    index("memberships_tenant_status").on(t.tenantId, t.status),
+    index("memberships_tenant_period_end").on(t.tenantId, t.currentPeriodEnd),
+  ],
+);
+
+export const paymentTransactions = pgTable(
+  "payment_transactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    kind: paymentKind("kind").notNull(),
+    bookingId: uuid("booking_id").references(() => bookings.id),
+    membershipId: uuid("membership_id").references(() => memberships.id),
+    customerId: uuid("customer_id").references(() => customers.id),
+    status: ledgerStatus("status").notNull().default("pending"),
+    currency: text("currency").notNull(),
+    /** Amount requested (authorized for holds). Minor units. */
+    amountCents: integer("amount_cents").notNull(),
+    amountCapturedCents: integer("amount_captured_cents").notNull().default(0),
+    amountRefundedCents: integer("amount_refunded_cents").notNull().default(0),
+    /** Tymo's application fee as charged (before fee refunds). */
+    applicationFeeCents: integer("application_fee_cents"),
+    /** Application fee returned to the facility by refunds. */
+    applicationFeeRefundedCents: integer("application_fee_refunded_cents").notNull().default(0),
+    /** Stripe's processing fee from the balance transaction; null until Stripe reports it. */
+    stripeFeeCents: integer("stripe_fee_cents"),
+    /** Net to the facility from the balance transaction (settlement currency). */
+    netCents: integer("net_cents"),
+    settlementCurrency: text("settlement_currency"),
+    description: text("description"),
+    cardBrand: text("card_brand"),
+    cardLast4: text("card_last4"),
+    receiptUrl: text("receipt_url"),
+    failureCode: text("failure_code"),
+    failureMessage: text("failure_message"),
+    /** Latest Stripe dispute status on this payment, null when never disputed. */
+    disputeStatus: text("dispute_status"),
+    stripePaymentIntentId: text("stripe_payment_intent_id").unique(),
+    stripeChargeId: text("stripe_charge_id"),
+    stripeInvoiceId: text("stripe_invoice_id"),
+    livemode: boolean("livemode").notNull().default(false),
+    /** When the payment happened at Stripe (or was created in fake mode). */
+    occurredAt: ts("occurred_at").notNull().defaultNow(),
+    stripeSyncedAt: ts("stripe_synced_at"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("payment_tx_tenant_occurred").on(t.tenantId, t.occurredAt),
+    index("payment_tx_tenant_status").on(t.tenantId, t.status),
+    index("payment_tx_booking").on(t.bookingId),
+    index("payment_tx_membership").on(t.membershipId),
+    index("payment_tx_charge").on(t.stripeChargeId),
+  ],
+);
+
+export const paymentRefunds = pgTable(
+  "payment_refunds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    transactionId: uuid("transaction_id").references(() => paymentTransactions.id),
+    stripeRefundId: text("stripe_refund_id").notNull().unique(),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull(),
+    status: refundStatus("status").notNull().default("pending"),
+    reason: text("reason"),
+    failureReason: text("failure_reason"),
+    /** Staff member who asked for it in Tymo; null when made in Stripe's Dashboard. */
+    initiatedByUserId: uuid("initiated_by_user_id").references(() => users.id),
+    occurredAt: ts("occurred_at").notNull().defaultNow(),
+    stripeSyncedAt: ts("stripe_synced_at"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("payment_refunds_tenant").on(t.tenantId, t.occurredAt), index("payment_refunds_tx").on(t.transactionId)],
+);
+
+export const paymentDisputes = pgTable(
+  "payment_disputes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    transactionId: uuid("transaction_id").references(() => paymentTransactions.id),
+    stripeDisputeId: text("stripe_dispute_id").notNull().unique(),
+    stripeChargeId: text("stripe_charge_id"),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull(),
+    reason: text("reason"),
+    /** Stripe dispute status: warning_needs_response, needs_response, under_review, won, lost, ... */
+    status: text("status").notNull(),
+    evidenceDueBy: ts("evidence_due_by"),
+    occurredAt: ts("occurred_at").notNull().defaultNow(),
+    stripeSyncedAt: ts("stripe_synced_at"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("payment_disputes_tenant").on(t.tenantId, t.occurredAt)],
+);
+
+export const payouts = pgTable(
+  "payouts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenantId: uuid("tenant_id")
+      .notNull()
+      .references(() => tenants.id),
+    stripePayoutId: text("stripe_payout_id").notNull().unique(),
+    amountCents: integer("amount_cents").notNull(),
+    currency: text("currency").notNull(),
+    status: payoutStatus("status").notNull().default("pending"),
+    arrivalDate: ts("arrival_date"),
+    method: text("method"),
+    automatic: boolean("automatic").notNull().default(true),
+    failureCode: text("failure_code"),
+    failureMessage: text("failure_message"),
+    occurredAt: ts("occurred_at").notNull().defaultNow(),
+    stripeSyncedAt: ts("stripe_synced_at"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("payouts_tenant").on(t.tenantId, t.occurredAt)],
+);
+
+/**
+ * Fixed-window rate limit counters (no tenant_id, no RLS; system only).
+ * key = "<scope>:<subject>", e.g. "checkout:ip:203.0.113.9".
+ */
+export const rateLimitBuckets = pgTable(
+  "rate_limit_buckets",
+  {
+    key: text("key").notNull(),
+    windowStart: ts("window_start").notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.windowStart] })],
+);

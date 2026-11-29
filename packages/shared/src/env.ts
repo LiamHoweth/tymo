@@ -16,12 +16,34 @@ export const env = {
   tymoWebUrl: trim(process.env.TYMO_WEB_URL || "http://localhost:3003"),
   sessionSecret: process.env.SESSION_SECRET || "dev-only-session-secret-change-me",
   cronSecret: process.env.CRON_SECRET || "dev-cron-secret",
-  paymentsMode: (process.env.PAYMENTS_MODE ||
-    (process.env.STRIPE_SECRET_KEY ? "stripe" : "fake")) as "stripe" | "fake",
+  paymentsMode: (process.env.PAYMENTS_MODE === "stripe" || process.env.PAYMENTS_MODE === "fake"
+    ? process.env.PAYMENTS_MODE
+    : process.env.STRIPE_SECRET_KEY
+      ? "stripe"
+      : "fake") as "stripe" | "fake",
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || "",
   stripePublishableKey: process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY || "",
+  /**
+   * Webhook signing secret(s). Comma-separated so the Connect endpoint and an
+   * optional platform endpoint (or a secret being rolled) can both verify.
+   */
   stripeWebhookSecret: process.env.STRIPE_WEBHOOK_SECRET || "",
-  tymoFeeBps: Number(process.env.TYMO_FEE_BPS || 200),
+  stripeWebhookSecrets: (process.env.STRIPE_WEBHOOK_SECRET || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean),
+  /**
+   * Live payments need an explicit opt-in on top of a live key, so a pasted
+   * sk_live_ key can never charge real cards by accident.
+   */
+  stripeLiveEnabled: process.env.TYMO_ALLOW_LIVE_PAYMENTS === "1",
+  /**
+   * Tymo's default platform fee in basis points (200 = 2%); per-facility
+   * tenants.platform_fee_bps overrides it. A business decision: development
+   * defaults to 200, production to 0 until TYMO_FEE_BPS is set on purpose.
+   */
+  tymoFeeBps: process.env.TYMO_FEE_BPS ? Number(process.env.TYMO_FEE_BPS) : isProduction ? 0 : 200,
+  tymoFeeBpsSet: !!process.env.TYMO_FEE_BPS,
   resendApiKey: process.env.RESEND_API_KEY || "",
   emailFrom: process.env.EMAIL_FROM || "bookings@booktymo.com",
   isProd: process.env.NODE_ENV === "production",
@@ -46,3 +68,22 @@ export const env = {
     .map((addr) => addr.trim().toLowerCase())
     .filter((addr) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)),
 } as const;
+
+/**
+ * SESSION_SECRET for signing or encrypting anything security-relevant. In
+ * production a missing secret is an error (the fallback is published in
+ * this public repo); in development the fallback keeps things working.
+ */
+export function requireSessionSecret(): string {
+  if (isProduction && !process.env.SESSION_SECRET) {
+    throw new Error("SESSION_SECRET is not set. Set a private random value on this service.");
+  }
+  return env.sessionSecret;
+}
+
+/** "test" for sk_test_/rk_test_ keys, "live" for live keys, null when unset or unrecognized. */
+export function stripeKeyMode(key: string = env.stripeSecretKey): "test" | "live" | null {
+  if (/^(sk|rk)_test_/.test(key)) return "test";
+  if (/^(sk|rk)_live_/.test(key)) return "live";
+  return null;
+}

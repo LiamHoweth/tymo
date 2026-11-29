@@ -253,6 +253,28 @@ export function createStripePaymentProvider(client: () => Stripe): PaymentProvid
       const account = await client().accounts.retrieve(stripeAccountId);
       return accountStatusFromV1(account);
     },
+
+    // ---- STUBS (owned by the Stripe adapter agent).
+    registerWalletDomain: notYet("registerWalletDomain"),
+    getPaymentDetails: notYet("getPaymentDetails"),
+    listPayments: notYet("listPayments"),
+    listPayouts: notYet("listPayouts"),
+    ensurePlanPrice: notYet("ensurePlanPrice"),
+    archivePrice: notYet("archivePrice"),
+    createSubscriptionCheckout: notYet("createSubscriptionCheckout"),
+    getCheckoutSession: notYet("getCheckoutSession"),
+    getSubscription: notYet("getSubscription"),
+    getInvoice: notYet("getInvoice"),
+    setCancelAtPeriodEnd: notYet("setCancelAtPeriodEnd"),
+    cancelSubscriptionNow: notYet("cancelSubscriptionNow"),
+    ensurePortalConfiguration: notYet("ensurePortalConfiguration"),
+    createPortalSession: notYet("createPortalSession"),
+  };
+}
+
+function notYet(name: string) {
+  return async (): Promise<never> => {
+    throw new Error(`Stripe ${name} is not implemented yet`);
   };
 }
 

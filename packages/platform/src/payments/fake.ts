@@ -1,33 +1,16 @@
+import { fakeBillingMethods } from "./fake-billing";
+import { clearFakeState, fakeId, fakeOnce, fakeState, type FakeIntent } from "./fake-state";
 import type { CaptureResult, HoldInfo, PaymentProvider, RefundResult } from "./types";
 
 /**
- * In-process fake for local dev and tests. State lives on globalThis so it
- * survives Next.js hot reloads. Unknown payment ids (e.g. after a server
- * restart) are treated as authorized Visa 4242 holds so dev data keeps
- * working; tests should not rely on that.
+ * In-process fake for local dev, tests and the public demo. State lives in
+ * ./fake-state.ts (globalThis) so it survives Next.js hot reloads. Unknown
+ * payment ids (e.g. after a server restart) are treated as authorized Visa
+ * 4242 holds so dev data keeps working; tests should not rely on that.
  */
-interface FakeIntent {
-  id: string;
-  amountCents: number;
-  status: HoldInfo["status"];
-  cardBrand: string | null;
-  cardLast4: string | null;
-  captureBefore: string | null;
-  declineMessage: string | null;
-  refundedCents: number;
-}
-
-const store: Map<string, FakeIntent> = ((globalThis as Record<string, unknown>).__tymoFakePayments ??= new Map()) as Map<
-  string,
-  FakeIntent
->;
-const idem: Map<string, unknown> = ((globalThis as Record<string, unknown>).__tymoFakeIdem ??= new Map()) as Map<
-  string,
-  unknown
->;
-
-let counter = 0;
-const newId = (prefix: string) => `${prefix}_fake_${Date.now().toString(36)}${(counter++).toString(36)}`;
+const store = fakeState.intents;
+const newId = fakeId;
+const once = fakeOnce;
 
 function get(id: string): FakeIntent {
   let intent = store.get(id);
@@ -56,12 +39,6 @@ const info = (i: FakeIntent): HoldInfo => ({
   declineMessage: i.declineMessage,
 });
 
-function once<T>(key: string, fn: () => T): T {
-  if (idem.has(key)) return idem.get(key) as T;
-  const result = fn();
-  idem.set(key, result);
-  return result;
-}
 
 export const fakePaymentProvider: PaymentProvider = {
   mode: "fake",
@@ -144,6 +121,23 @@ export const fakePaymentProvider: PaymentProvider = {
   async getAccountStatus() {
     return { chargesEnabled: true, detailsSubmitted: true, payoutsEnabled: true, requirementsDue: [] };
   },
+
+  // ---- STUBS (owned by the ledger agent): ledger snapshots and wallets.
+  async registerWalletDomain() {
+    throw new Error("fake registerWalletDomain is not implemented yet");
+  },
+  async getPaymentDetails() {
+    throw new Error("fake getPaymentDetails is not implemented yet");
+  },
+  async listPayments() {
+    throw new Error("fake listPayments is not implemented yet");
+  },
+  async listPayouts() {
+    throw new Error("fake listPayouts is not implemented yet");
+  },
+
+  // Memberships (Stripe Billing equivalents), see ./fake-billing.ts.
+  ...fakeBillingMethods,
 };
 
 /** Test helper: make an authorized hold unusable, like a lapsed or voided authorization. */
@@ -153,6 +147,5 @@ export function fakeVoidHold(paymentIntentId: string) {
 
 /** Test helper: wipe fake state between tests. */
 export function resetFakePayments() {
-  store.clear();
-  idem.clear();
+  clearFakeState();
 }
