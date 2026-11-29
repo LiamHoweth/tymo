@@ -108,6 +108,36 @@ export function DetailRow({ label, children, className }: { label: string; child
   );
 }
 
+/** Dashed "nothing here yet" box: what this is, why it's empty, what to do next. */
+export function EmptyState({
+  title,
+  children,
+  action,
+  className,
+  compact,
+}: {
+  title: string;
+  children?: ReactNode;
+  action?: ReactNode;
+  className?: string;
+  /** Inside a card: less padding, no outer border. */
+  compact?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex flex-col items-center text-center",
+        compact ? "rounded-xl bg-paper px-4 py-6" : "rounded-card border border-dashed border-[#c9d1dd] bg-white/60 px-6 py-10",
+        className,
+      )}
+    >
+      <p className="text-[15.5px] font-semibold text-ink">{title}</p>
+      {children ? <div className="mt-1 max-w-sm text-[14px] leading-snug text-muted">{children}</div> : null}
+      {action ? <div className="mt-4">{action}</div> : null}
+    </div>
+  );
+}
+
 /** Grey shimmer block for loading skeletons. */
 export function Skeleton({ className }: { className?: string }) {
   return <div aria-hidden className={cn("animate-pulse rounded-lg bg-[#e3e8f0]", className)} />;

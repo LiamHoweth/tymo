@@ -124,6 +124,52 @@ export const OfflineIcon = ({ className }: P) => (
   </Icon>
 );
 
+/** Payments tab: a bank note. */
+export const PaymentsIcon = ({ className }: P) => (
+  <Icon className={className}>
+    <rect x="2.5" y="6" width="19" height="12" rx="2" />
+    <circle cx="12" cy="12" r="2.6" />
+    <path d="M6 9.5v5M18 9.5v5" />
+  </Icon>
+);
+
+/** Members tab: a member card. */
+export const MembersIcon = ({ className }: P) => (
+  <Icon className={className}>
+    <rect x="2.5" y="5" width="19" height="14" rx="2" />
+    <circle cx="8.5" cy="11" r="2.2" />
+    <path d="M5.2 16.2a3.5 3.5 0 0 1 6.6 0M14.5 10h4M14.5 13.5h3" />
+  </Icon>
+);
+
+export const ExternalIcon = ({ className }: P) => (
+  <Icon className={className}>
+    <path d="M13.5 4.5h6v6M19.5 4.5 11 13" />
+    <path d="M17.5 14v4a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V8A1.5 1.5 0 0 1 6 6.5h4" />
+  </Icon>
+);
+
+export const DownloadIcon = ({ className }: P) => (
+  <Icon className={className}>
+    <path d="M12 4.5v10m-4-4 4 4 4-4" />
+    <path d="M5 16.5v2A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-2" />
+  </Icon>
+);
+
+export const SyncIcon = ({ className }: P) => (
+  <Icon className={className}>
+    <path d="M19.5 9A7.5 7.5 0 0 0 6 6.6L4.5 8M4.5 4v4h4" />
+    <path d="M4.5 15A7.5 7.5 0 0 0 18 17.4l1.5-1.4M19.5 20v-4h-4" />
+  </Icon>
+);
+
+export const SearchIcon = ({ className }: P) => (
+  <Icon className={className}>
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="m16 16 4 4" />
+  </Icon>
+);
+
 export const ListIcon = ({ className }: P) => (
   <Icon className={className}>
     <path d="M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01" />

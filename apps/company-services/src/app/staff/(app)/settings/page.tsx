@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import type { SettingsView } from "@tymo/shared/types";
 import { formatDuration, formatPhone } from "@tymo/shared/format";
-import { requireStaff } from "@tymo/platform/auth";
+import type { ConnectStatusView } from "@tymo/shared/payments";
+import { requireStaff, type StaffSession } from "@tymo/platform/auth";
 import { getSettings } from "@tymo/company/staff";
+import { getConnectStatus } from "@tymo/company/finance";
 import { StatusTag, buttonClass } from "@tymo/ui";
 import { Card, DetailRow, Notice, PageHeader, SectionTitle } from "@/components/staff/Page";
 import { CopyLinkButton } from "@/components/staff/CopyLinkButton";
@@ -10,6 +12,9 @@ import { SignOutButton } from "@/components/staff/StaffShell";
 import { BookingsSwitch } from "@/components/staff/settings/BookingsSwitch";
 import { InviteForm } from "@/components/staff/settings/InviteForm";
 import { PriceTable } from "@/components/staff/settings/PriceTable";
+import { PayoutsCard } from "@/components/staff/settings/PayoutsCard";
+import { formatInstant } from "@/components/staff/payments/model";
+import { facilityTimeZone, param } from "../_lib/facility";
 import { WEEKDAYS_SHORT, firstName, hhmmLabel } from "@/components/staff/format";
 import { setBookingsEnabledAction, signOutAction } from "../actions";
 import { inviteStaffAction, updatePriceAction } from "./actions";
@@ -42,9 +47,25 @@ function hoursLines(hours: Hours, missing: "closed" | "skip" = "closed"): { days
   }));
 }
 
-export default async function SettingsPage() {
+/** Payout status is read live from Stripe; the rest of Settings loads without it. */
+async function connectStatusOrNull(session: StaffSession): Promise<ConnectStatusView | null> {
+  try {
+    return await getConnectStatus(session);
+  } catch (err) {
+    console.error("[settings] connect status unavailable", err);
+    return null;
+  }
+}
+
+export default async function SettingsPage(props: PageProps<"/staff/settings">) {
   const session = await requireStaff();
-  const settings = await getSettings(session);
+  const [settings, connect, zone, searchParams] = await Promise.all([
+    getSettings(session),
+    connectStatusOrNull(session),
+    facilityTimeZone(session),
+    props.searchParams,
+  ]);
+  const payoutsNotice = param(searchParams.payouts);
   const { facility, payouts, canEdit } = settings;
   const owner = settings.staff.find((s) => s.role === "owner");
   const ownerName = owner ? firstName(owner.name) : "the owner";
@@ -59,6 +80,16 @@ export default async function SettingsPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader title={[{ text: "Settings" }]} sub={canEdit ? undefined : `You can see everything here. ${ownerName} (owner) makes changes.`} />
+
+      {payoutsNotice === "updated" ? (
+        <Notice title="Payout status updated." className="mb-5">
+          This is the latest from Stripe.
+        </Notice>
+      ) : payoutsNotice === "error" ? (
+        <Notice tone="warn" title="Couldn't reach Stripe." className="mb-5">
+          Nothing changed. Try again in a minute.
+        </Notice>
+      ) : null}
 
       {!facility.bookingsEnabled && !payoutsReady ? (
         <Notice
@@ -94,44 +125,13 @@ export default async function SettingsPage() {
           </div>
         </Card>
 
-        <Card className="p-4 sm:p-5">
-          <SectionTitle
-            aside={
-              <StatusTag tone={payoutsReady ? "ok" : payouts.connected ? "warn" : "neutral"}>
-                {payoutsReady ? "Connected" : payouts.connected ? "Needs details" : "Not connected"}
-              </StatusTag>
-            }
-          >
-            Payouts
-          </SectionTitle>
-          <p className="text-[14.5px] leading-snug text-muted">
-            {payoutsReady
-              ? "Stripe pays approved bookings to your bank. Payout history is in your Stripe Dashboard."
-              : payouts.connected
-                ? "Stripe needs a few more details before it can pay you."
-                : "Connect a bank account through Stripe so approved bookings pay out to you."}
-          </p>
-          {canEdit ? (
-            <div className="mt-4">
-              {payoutsReady ? (
-                <a
-                  href="https://dashboard.stripe.com/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={buttonClass({ variant: "ghost", size: "sm" }, "min-h-11 px-5")}
-                >
-                  Open Stripe Dashboard
-                </a>
-              ) : (
-                <a href="/api/stripe/connect/start" className={buttonClass({ variant: "ink", size: "sm" }, "min-h-11 px-5")}>
-                  {payouts.connected ? "Finish payout setup" : "Connect payouts"}
-                </a>
-              )}
-            </div>
-          ) : !payoutsReady ? (
-            <p className="mt-3 text-[14px] font-medium text-text">Ask {ownerName} to finish payout setup.</p>
-          ) : null}
-        </Card>
+        <PayoutsCard
+          connect={connect}
+          basic={payouts}
+          canEdit={canEdit}
+          ownerName={ownerName}
+          lastCheckedLabel={formatInstant(connect?.lastSyncedAt, zone)}
+        />
 
         <Card className="overflow-hidden">
           <div className="p-4 pb-1 sm:p-5 sm:pb-1">

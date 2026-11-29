@@ -7,9 +7,16 @@ import type { StaffRole } from "@tymo/shared/types";
 import { cn } from "@tymo/shared/cn";
 import { TymoMark } from "@tymo/ui";
 import { useStaff } from "./StaffProvider";
-import { CalendarIcon, ExitIcon, GearIcon, InboxIcon, OfflineIcon } from "./icons";
+import { CalendarIcon, ExitIcon, GearIcon, InboxIcon, MembersIcon, OfflineIcon, PaymentsIcon } from "./icons";
 
-type Tab = { href: string; label: string; icon: typeof InboxIcon; match: (path: string) => boolean };
+type Tab = {
+  href: string;
+  label: string;
+  icon: typeof InboxIcon;
+  match: (path: string) => boolean;
+  /** Owner-only tabs are hidden from staff (the pages check the role too). */
+  ownerOnly?: boolean;
+};
 
 const TABS: Tab[] = [
   {
@@ -24,12 +31,15 @@ const TABS: Tab[] = [
     icon: CalendarIcon,
     match: (p) => p.startsWith("/staff/calendar") || p.startsWith("/staff/blocks"),
   },
+  { href: "/staff/memberships", label: "Members", icon: MembersIcon, match: (p) => p.startsWith("/staff/memberships") },
+  { href: "/staff/payments", label: "Payments", icon: PaymentsIcon, match: (p) => p.startsWith("/staff/payments"), ownerOnly: true },
   { href: "/staff/settings", label: "Settings", icon: GearIcon, match: (p) => p.startsWith("/staff/settings") },
 ];
 
 /**
  * Staff chrome: ink top bar with the facility name, a left rail on desktop
  * (lg+) and a bottom tab bar on phones. Approvals carries the waiting count.
+ * Owners get five tabs, staff four; at 375 px each tab is still 75 px wide.
  */
 export function StaffShell({
   facilityName,
@@ -50,6 +60,7 @@ export function StaffShell({
   const pathname = usePathname();
   const { approvingCount, online } = useStaff();
   const count = waitingCount === null ? null : Math.max(0, waitingCount - approvingCount);
+  const tabs = TABS.filter((tab) => !tab.ownerOnly || role === "owner");
 
   return (
     <div className="flex min-h-dvh flex-col bg-paper">
@@ -76,7 +87,7 @@ export function StaffShell({
           className="sticky top-14 hidden h-[calc(100dvh-3.5rem)] w-60 shrink-0 flex-col border-r border-line bg-white px-3 py-6 lg:flex"
         >
           <ul className="flex flex-col gap-1">
-            {TABS.map((tab) => {
+            {tabs.map((tab) => {
               const active = tab.match(pathname);
               const Icon = tab.icon;
               return (
@@ -109,8 +120,8 @@ export function StaffShell({
         aria-label="Staff"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        <ul className="grid grid-cols-3">
-          {TABS.map((tab) => {
+        <ul className={cn("grid", tabs.length >= 5 ? "grid-cols-5" : "grid-cols-4")}>
+          {tabs.map((tab) => {
             const active = tab.match(pathname);
             const Icon = tab.icon;
             const showCount = tab.href === "/staff" && count;
@@ -121,11 +132,11 @@ export function StaffShell({
                   aria-current={active ? "page" : undefined}
                   aria-label={showCount ? `${tab.label}, ${count} waiting` : undefined}
                   className={cn(
-                    "relative flex min-h-[58px] flex-col items-center justify-center gap-1 text-[11.5px] font-semibold tracking-[0.02em]",
+                    "relative flex min-h-[58px] flex-col items-center justify-center gap-1 px-0.5 text-[11.5px] font-semibold tracking-[0.02em]",
                     active ? "text-ink" : "text-muted",
                   )}
                 >
-                  {active ? <span className="absolute inset-x-6 top-0 h-[3px] rounded-b-full bg-accent" aria-hidden /> : null}
+                  {active ? <span className="absolute inset-x-5 top-0 h-[3px] rounded-b-full bg-accent" aria-hidden /> : null}
                   <span className="relative">
                     <Icon className="h-6 w-6" />
                     {showCount ? (
