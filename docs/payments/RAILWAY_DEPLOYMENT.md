@@ -40,6 +40,30 @@ Use a separate Railway **environment** (or project) for staging so it has
 its own Postgres and variables. Never point staging at production's
 database or production at staging's Stripe sandbox.
 
+### The staging environment that exists today (set up 2026-11-28)
+
+A `staging` environment in the booking demo's Railway project, duplicated
+from `production`, with its own empty Postgres (seeded with the fictional
+Redbud demo on first boot) and the same deploy branch.
+
+| Service | Staging URL | What changed from production |
+| --- | --- | --- |
+| `advance-web` (company web) | https://advance-web-staging.up.railway.app | `TYMO_PUBLIC_PREVIEW` and `TYMO_REQUEST_COPY_TO` removed (checkout on, no emails to the team inboxes); `TYMO_DEMO=1` so `/` opens the Redbud demo; `TYMO_SERVICES_URL` = staging Tymo services; health check `/facility/redbud` (the proposal profile page only exists in preview mode) |
+| `redbud-staff` (company services) | https://redbud-staff-staging.up.railway.app | Public domain (one-tap demo sign-in: anyone with the link can act as the fictional owner, so share it only with the team) |
+| `tymo-services` | https://tymo-services-staging.up.railway.app | Public domain; webhook at `/api/stripe/webhook` |
+
+All three: `COMPANY_WEB_URL` and `COMPANY_SERVICES_URL` point at the staging
+URLs above, `TYMO_FEE_BPS=200`, and `PAYMENTS_MODE=fake` **until the Stripe
+test keys are added**. To switch staging to Stripe test mode, set on the
+staging environment only: `STRIPE_SECRET_KEY` (all three services),
+`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (`advance-web`; it is read at build
+time, so the deploy must rebuild), `STRIPE_WEBHOOK_SECRET` (`tymo-services`),
+and `PAYMENTS_MODE=stripe` (all three). Then connect payouts from the staff
+app's Settings before taking any payment: the seeded demo facility carries
+a placeholder `acct_fake_` id that onboarding replaces with a real test
+account. `SESSION_SECRET` was copied from production; rotate it in staging
+if you want the environments fully independent.
+
 ## Variables by service
 
 Service names are in [docs/DEPLOY.md](../DEPLOY.md). "Company web" is the
