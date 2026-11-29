@@ -66,5 +66,8 @@ fictional Redbud prices and availability in the separate booking preview.
 GitHub Actions runs typecheck, lint, tests, and the production builds on pull
 requests. See [AGENTS.md](AGENTS.md) for contribution rules,
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for booking rules, and
-[docs/DEPLOY.md](docs/DEPLOY.md) for Railway setup and quote review. The
+[docs/DEPLOY.md](docs/DEPLOY.md) for Railway setup and quote review.
+[docs/payments/](docs/payments/README.md) covers Stripe Connect payments
+and memberships: architecture, Stripe setup, testing, deployment,
+security and production readiness. The
 [site roadmap](docs/MARKETING.md) covers the path from inquiries to pilots.

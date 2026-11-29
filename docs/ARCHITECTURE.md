@@ -3,7 +3,7 @@
 Tymo v1 carries one booking end to end: a renter requests a field on the
 facility's branded page, the card is **held** (not charged), staff approve
 from a phone, the hold is **captured**, and Stripe pays the facility, minus
-Tymo's 2% application fee.
+Tymo's application fee. Facilities can also sell recurring memberships.
 
 ## Stack
 
@@ -12,7 +12,7 @@ Tymo's 2% application fee.
 | Apps | Next.js 16 (App Router, React 19, server actions), TypeScript and npm workspaces. The Tymo website uses HTML/CSS/JS and a Node HTTP server. |
 | Styling | Tailwind CSS v4 + CSS variables (`packages/ui/src/theme.css`) |
 | Database | PostgreSQL via Drizzle ORM. Local dev and tests use embedded PGlite (no Docker) |
-| Payments | Stripe Connect, direct charges, `capture_method=manual`, application fee |
+| Payments | Stripe Connect, direct charges, `capture_method=manual`, application fee; Stripe Billing (Checkout + Billing Portal) for memberships |
 | Dates | Luxon, facility time zone (`tenants.time_zone`) |
 | Email | Outbox table + Resend when `RESEND_API_KEY` is set |
 | Tests | Vitest (`npm test`), PGlite-backed integration tests |
@@ -35,7 +35,10 @@ company's (facility's) website and services. Logic lives in packages.
 | `packages/company/src/staff.ts` | Staff engine API |
 | `packages/company/src/jobs.ts` | Sweeper: holds, expiry, reminders, completion, recurring blocks |
 | `packages/company/src/seed.ts` + `scripts/` | Demo seed data, dev database server, reset and prepare scripts |
-| `packages/platform/src/payments/` | `PaymentProvider` interface, fake provider, Stripe provider, fees, Connect |
+| `packages/company/src/finance.ts` | Staff finance API: dashboard, transactions, refunds, CSV export, payouts, disputes, Stripe sync |
+| `packages/company/src/memberships.ts` | Membership plans, members, public join and member page |
+| `packages/platform/src/payments/` | `PaymentProvider` interface, fake and Stripe providers, fees, Connect, webhook events, ledger sync, reconciliation (see [docs/payments](payments/PAYMENT_ARCHITECTURE.md#module-map)) |
+| `packages/platform/src/auth/permissions.ts` | Financial permission matrix (owner vs staff) |
 | `packages/platform/src/email/` | `notify()` + templates + outbox delivery |
 | `packages/platform/src/auth/` | Staff magic-link sign-in and sessions |
 | `packages/shared/src/` | DTOs (`types.ts`), formatting, server config (`env.ts`) |
@@ -139,8 +142,9 @@ RLS is enabled and forced for role `tymo_app` with policy
 `tenant_id = current_setting('app.tenant_id', true)::uuid`. `withTenant()`
 runs `SET LOCAL ROLE tymo_app` and sets `app.tenant_id`. Tables without
 RLS (always filtered in code): `tenants`, `users`, `staff_sessions`,
-`magic_links`, `stripe_events`. Audit log is insert/select only for
-`tymo_app`.
+`magic_links`, `stripe_events`, and `rate_limit_buckets` (no tenant).
+The payment ledger and membership tables have RLS like every other
+tenant table. Audit log is insert/select only for `tymo_app`.
 
 **Links.** Customer private link `/book/[slug]/b/[publicToken]` works
 until 30 days after the booking ends. Staff sign-in links: 15 minutes, one
@@ -148,20 +152,60 @@ use. Staff sessions: 30 days.
 
 ## Payments
 
+Full documentation: [docs/payments/](payments/README.md). Start with
+[PAYMENT_ARCHITECTURE.md](payments/PAYMENT_ARCHITECTURE.md).
+
 Direct charges on the facility's connected account (Stripe Connect,
-Accounts v2, full Dashboard, Stripe liable for losses). Flow:
+Accounts v2, full Dashboard, the facility pays Stripe's fees, Stripe
+carries negative-balance losses). Tymo takes an application fee: percent
+from `tenants.platform_fee_bps`, else `TYMO_FEE_BPS`, else 2% in
+development and 0 in production; plus an optional fixed part
+(`tenants.platform_fee_fixed_cents`) on bookings only.
+
+**Bookings** (one-time):
 
 1. `preparePayment` creates a PaymentIntent on the connected account with
-   `capture_method=manual` and `application_fee_amount` (2%, rounded half
-   up). The browser confirms it with the Payment Element.
+   `capture_method=manual` and `application_fee_amount` (rounded half up).
+   The browser confirms it with the Payment Element (3-D Secure, and Apple
+   Pay / Google Pay once the domain is registered on that account).
 2. `submitRequest` verifies status `requires_capture`, stores card brand,
    last 4 and `capture_before`, and moves the booking to `requested`.
 3. Approve: capture. Decline / expire / abandon: cancel (free).
 4. Refunds come from the facility's balance; Tymo returns its fee in
    proportion (`refund_application_fee=true`).
 
-Without Stripe keys the fake provider (`packages/platform/src/payments/fake.ts`)
-simulates all of this; card `4000 0000 0000 0002` declines.
+**Memberships** (recurring): facility plans (`membership_plans`), sold
+through Stripe-hosted Checkout in subscription mode on the facility's
+account with `application_fee_percent`; members manage cards, invoices
+and cancel-at-period-end in the Stripe Billing Portal. A membership is
+active only from verified Stripe state (webhook or a server-side read of
+the Checkout Session), never from a browser redirect.
+
+**Ledger.** `payment_transactions`, `payment_refunds`, `payment_disputes`
+and `payouts` are Tymo's copy for reporting and tenant-scoped access;
+Stripe is the source of truth. The booking engine writes immediately;
+webhooks (`/api/stripe/webhook`, events on connected accounts, re-fetched
+from Stripe, applied exactly once per event id) and reconciliation
+(`reconcileTenant`, hourly and the owner's "Sync with Stripe") are
+authoritative. Only Tymo-created payments are tracked.
+
+**Financial roles** (`packages/platform/src/auth/permissions.ts`): owners
+see the finance dashboard, export CSV, give partial refunds, sync, manage
+payouts, plans and memberships. Staff can cancel bookings with a full
+refund and view members.
+
+Every Stripe mutation carries an idempotency key (`hold-<booking>`,
+`capture-<booking>`, `cancel-<booking>`, `refund-<booking>-facility`, ...).
+Live keys are refused unless `TYMO_ALLOW_LIVE_PAYMENTS=1`.
+
+Without Stripe keys the fake provider (`packages/platform/src/payments/fake.ts`,
+`fake-billing.ts`) simulates holds, captures, refunds, a hosted
+membership checkout at `/pay/fake/<session>` and renewals; card
+`4000 0000 0000 0002` declines, `4000 0027 6000 3184` asks for
+authentication and `4000 0000 0000 0341` fails on renewal. In production
+(`NODE_ENV=production`) fake payments run only when chosen on purpose
+(`PAYMENTS_MODE=fake` or a demo flag); otherwise `getPaymentProvider`
+throws `PaymentsNotConfiguredError` instead of faking a charge.
 
 ## Emails
 

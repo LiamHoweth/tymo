@@ -26,6 +26,38 @@ describe("fake payments guard", () => {
   });
 });
 
+describe("session secret", () => {
+  it("is required in production so checkout cookies can't use the public fallback", async () => {
+    vi.resetModules();
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SESSION_SECRET", "");
+    try {
+      const prod = await import("./env");
+      expect(() => prod.requireSessionSecret()).toThrow(/SESSION_SECRET is not set/);
+      vi.stubEnv("SESSION_SECRET", "a-private-random-value");
+      vi.resetModules();
+      const configured = await import("./env");
+      expect(configured.requireSessionSecret()).toBe("a-private-random-value");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
+  it("falls back in development", async () => {
+    vi.resetModules();
+    vi.stubEnv("NODE_ENV", "development");
+    vi.stubEnv("SESSION_SECRET", "");
+    try {
+      const dev = await import("./env");
+      expect(dev.requireSessionSecret()).toBeTruthy();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+});
+
 describe("stripe key mode", () => {
   it("recognizes test and live keys", () => {
     expect(stripeKeyMode("sk_test_abc")).toBe("test");

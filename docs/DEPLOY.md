@@ -44,7 +44,7 @@ in Railway variables. `.env.example` lists their names for local development.
 | `TYMO_REQUEST_COPY_TO` | Company website. Comma-separated inboxes that get a copy of every new booking request, with a link to the admin console (`TYMO_SERVICES_URL` must be its public URL). Delivery needs `RESEND_API_KEY` |
 | `TYMO_ADMIN_USER`, `TYMO_ADMIN_PASSWORD` | Tymo services and the marketing service. Sign-in for each read-only admin console at `/admin` (booking requests on Tymo services, website quote requests on the marketing site). Required in production along with `SESSION_SECRET`; otherwise admin sign-in is off |
 | `TYMO_INTERNAL_CRON=1` | Tymo services, single instance: run the sweep every minute in-process |
-| `PAYMENTS_MODE`, `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `TYMO_FEE_BPS` | Payments (fake when unset) |
+| `PAYMENTS_MODE`, `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `TYMO_FEE_BPS`, `TYMO_ALLOW_LIVE_PAYMENTS` | Payments. Set `PAYMENTS_MODE` explicitly on every booking service: in production, fake payments run only with `PAYMENTS_MODE=fake` or a demo flag (`TYMO_DEMO`, `TYMO_SEED_DEMO`, `TYMO_PUBLIC_PREVIEW`), otherwise payments stop with "Payments are not configured". Which service needs which: [docs/payments/RAILWAY_DEPLOYMENT.md](payments/RAILWAY_DEPLOYMENT.md#variables-by-service). `TYMO_FEE_BPS` defaults to 0 in production; `TYMO_ALLOW_LIVE_PAYMENTS=1` only in production |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Email delivery (outbox only when unset). The marketing service needs both to send request emails; `EMAIL_FROM` must be on a domain verified in Resend |
 | `TYMO_QUOTE_NOTIFY_TO` | Marketing service only. Comma-separated inboxes that get one clean email per new website request, with replies going to the requester |
 | `TYMO_SEED_DEMO=1` | Tymo services, demo only: seed Redbud into an empty database |
@@ -134,23 +134,43 @@ the operator workflow, and remove that test record afterward.
 
 ## Switching on Stripe test mode
 
-Do these in your own Stripe and hosting dashboards (keys stay out of chat
-and out of this repo). Use a separate test deployment with authorized staff
-access and a reachable webhook URL. The public preview runs in fake mode.
+The full guides live in [docs/payments/](payments/README.md):
+[STRIPE_SETUP.md](payments/STRIPE_SETUP.md) (Stripe Dashboard steps),
+[RAILWAY_DEPLOYMENT.md](payments/RAILWAY_DEPLOYMENT.md) (variables per
+service, migration, environments, rollback) and
+[PAYMENT_TESTING.md](payments/PAYMENT_TESTING.md) (team test session).
 
-1. **Stripe, test mode:** open Connect and finish the platform setup.
+Do these in your own Stripe and hosting dashboards (keys stay out of chat
+and out of this repo). Use a separate staging deployment with its own
+database, authorized staff access and a public tymo-services domain for
+the webhook. The public preview stays in fake mode. As of 2026-11-28 the
+code passes its automated tests but hasn't been run against Stripe test
+mode yet; this section is the plan for doing that.
+
+1. **Stripe sandbox:** open Connect and finish the platform setup
+   (facility pays Stripe fees, Stripe carries losses, full Dashboard).
 2. **Keys:** Developers > API keys: the test publishable key (`pk_test_...`)
-   and test secret key (`sk_test_...`).
+   and test secret key (`sk_test_...`). Live keys are refused unless
+   `TYMO_ALLOW_LIVE_PAYMENTS=1`; never set that outside production.
 3. **Webhook:** Developers > Webhooks > Add endpoint
-   `<TYMO_SERVICES_URL>/api/stripe/webhook`, listening to **events on
-   connected accounts**, event `account.updated`. Copy the signing secret.
-4. **Variables:** set `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`
-   (company website build), `STRIPE_WEBHOOK_SECRET` (Tymo services) and
-   `PAYMENTS_MODE=stripe`, then redeploy.
+   `<public tymo-services URL>/api/stripe/webhook`, listening to **events
+   on connected accounts**, with every event in `STRIPE_WEBHOOK_EVENTS`
+   (`packages/platform/src/payments/stripe-events.ts`). Copy the signing
+   secret.
+4. **Variables:** set `PAYMENTS_MODE=stripe` and `STRIPE_SECRET_KEY` on
+   Tymo services, company website and company services;
+   `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` on the company website (build
+   time); `STRIPE_WEBHOOK_SECRET` on Tymo services; the same
+   `TYMO_FEE_BPS` on all three. Deploy Tymo services first (it applies
+   the additive `0001_payments` migration), then the others.
 5. **Connect a facility:** sign in to company services as the owner, open
-   Settings, tap **Connect payouts** and finish Stripe's test onboarding.
+   Settings, tap **Connect payouts** and finish Stripe's test onboarding
+   (company services must be reachable from the owner's browser for the
+   return link).
 6. **Try it:** book with `4242 4242 4242 4242`, approve it as staff, and
-   find the payment and the 2% application fee in Stripe's test dashboard.
+   find the payment and Tymo's application fee in Stripe's test dashboard
+   and on the owner's **Payments** page. Then run part B of the team test
+   session in [PAYMENT_TESTING.md](payments/PAYMENT_TESTING.md).
 
 ## Email
 
