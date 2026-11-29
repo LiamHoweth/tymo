@@ -81,6 +81,22 @@ export function requireSessionSecret(): string {
   return env.sessionSecret;
 }
 
+/**
+ * Why fake payments must not run here, or null when they may. Fake payments
+ * treat unknown payment ids as authorized holds, so in production they are
+ * allowed only on purpose: PAYMENTS_MODE=fake, or a demo/preview deployment
+ * (TYMO_DEMO, TYMO_SEED_DEMO, TYMO_PUBLIC_PREVIEW). A production service that
+ * merely lost its STRIPE_SECRET_KEY fails closed instead of confirming
+ * bookings with no charge.
+ */
+export function fakePaymentsBlockedReason(e: NodeJS.ProcessEnv = process.env): string | null {
+  if (e.NODE_ENV !== "production") return null;
+  if (e.PAYMENTS_MODE === "stripe" || (!e.PAYMENTS_MODE && e.STRIPE_SECRET_KEY)) return null;
+  if (e.PAYMENTS_MODE === "fake") return null;
+  if (e.TYMO_DEMO === "1" || e.TYMO_SEED_DEMO === "1" || e.TYMO_PUBLIC_PREVIEW === "1") return null;
+  return "Payments are not configured: set STRIPE_SECRET_KEY (with PAYMENTS_MODE=stripe), or PAYMENTS_MODE=fake for a demo.";
+}
+
 /** "test" for sk_test_/rk_test_ keys, "live" for live keys, null when unset or unrecognized. */
 export function stripeKeyMode(key: string = env.stripeSecretKey): "test" | "live" | null {
   if (/^(sk|rk)_test_/.test(key)) return "test";

@@ -24,7 +24,17 @@ export async function createOnboardingUrl(tenantId: string): Promise<string> {
     await withSystem((tx) =>
       tx
         .update(tenants)
-        .set({ stripeAccountId: null, stripeChargesEnabled: false, stripeDetailsSubmitted: false })
+        .set({
+          stripeAccountId: null,
+          stripeChargesEnabled: false,
+          stripeDetailsSubmitted: false,
+          stripePayoutsEnabled: false,
+          stripeRequirementsDue: [],
+          stripeDisabledReason: null,
+          stripeAccountSyncedAt: null,
+          stripeWalletDomainAt: null,
+          stripePortalConfigurationId: null,
+        })
         .where(and(eq(tenants.id, tenantId), eq(tenants.stripeAccountId, placeholder))),
     );
     stripeAccountId = null;
@@ -37,6 +47,8 @@ export async function createOnboardingUrl(tenantId: string): Promise<string> {
       email: tenant.contactEmail,
       websiteUrl: `${env.companyWebUrl}/book/${tenant.slug}`,
       statementDescriptor: tenant.statementDescriptor,
+      country: tenant.country,
+      currency: tenant.currency,
     });
     // Save only if nobody else saved one meanwhile; then use whatever is stored.
     await withSystem((tx) =>
@@ -56,19 +68,71 @@ export async function createOnboardingUrl(tenantId: string): Promise<string> {
   return url;
 }
 
-/** Pull the account's current status from the provider into the tenant's flags. */
+/**
+ * Pull the account's current status from the provider into the tenant's
+ * columns. Once charges are enabled, registers the company website domain
+ * for Apple Pay / Google Pay (once); a failure there never breaks
+ * onboarding, it is retried on the next refresh.
+ */
 export async function refreshConnectStatus(tenantId: string): Promise<ConnectedAccountStatus | null> {
   const tenant = await loadTenant(tenantId);
   if (!tenant.stripeAccountId) return null;
+  const stripeAccountId = tenant.stripeAccountId;
   const provider = await getPaymentProvider();
-  const status = await provider.getAccountStatus({ stripeAccountId: tenant.stripeAccountId });
+  const status = await provider.getAccountStatus({ stripeAccountId });
+  const now = new Date();
   await withSystem((tx) =>
     tx
       .update(tenants)
-      .set({ stripeChargesEnabled: status.chargesEnabled, stripeDetailsSubmitted: status.detailsSubmitted })
-      .where(eq(tenants.id, tenantId)),
+      .set({
+        stripeChargesEnabled: status.chargesEnabled,
+        stripeDetailsSubmitted: status.detailsSubmitted,
+        stripePayoutsEnabled: status.payoutsEnabled,
+        stripeRequirementsDue: status.requirementsDue ?? [],
+        stripeDisabledReason: status.disabledReason ?? null,
+        stripeAccountSyncedAt: now,
+      })
+      .where(and(eq(tenants.id, tenantId), eq(tenants.stripeAccountId, stripeAccountId))),
   );
+
+  if (status.chargesEnabled && !tenant.stripeWalletDomainAt) {
+    const domain = walletDomain(env.companyWebUrl);
+    if (domain) {
+      try {
+        const res = await provider.registerWalletDomain({ stripeAccountId, domain });
+        if (res.ok) {
+          await withSystem((tx) =>
+            tx
+              .update(tenants)
+              .set({ stripeWalletDomainAt: new Date() })
+              .where(and(eq(tenants.id, tenantId), eq(tenants.stripeAccountId, stripeAccountId))),
+          );
+        } else {
+          console.warn(`[stripe] wallet domain ${domain} not registered for ${tenantId}: ${res.message ?? "no reason given"}`);
+        }
+      } catch (err) {
+        console.warn(`[stripe] wallet domain ${domain} registration failed for ${tenantId}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
   return status;
+}
+
+/**
+ * Host to register for Apple Pay / Google Pay, or null when the company
+ * website runs somewhere wallets can't verify (localhost, private network).
+ */
+export function walletDomain(companyWebUrl: string): string | null {
+  let host: string;
+  try {
+    host = new URL(companyWebUrl).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (!host || host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]" || host === "::1") return null;
+  if (host.endsWith(".railway.internal") || host.endsWith(".internal") || host.endsWith(".local")) return null;
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return null; // Stripe needs a domain name, not an IP.
+  return host;
 }
 
 async function loadTenant(tenantId: string) {
@@ -82,6 +146,9 @@ async function loadTenant(tenantId: string) {
         contactEmail: tenants.contactEmail,
         statementDescriptor: tenants.statementDescriptor,
         stripeAccountId: tenants.stripeAccountId,
+        country: tenants.country,
+        currency: tenants.currency,
+        stripeWalletDomainAt: tenants.stripeWalletDomainAt,
       })
       .from(tenants)
       .where(eq(tenants.id, tenantId))

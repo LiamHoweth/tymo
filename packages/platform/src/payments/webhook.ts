@@ -1,44 +1,22 @@
 import "server-only";
 import type Stripe from "stripe";
-import { and, eq, isNull } from "drizzle-orm";
-import { withSystem } from "@tymo/db";
-import { stripeEvents, tenants } from "@tymo/db/schema";
-import { accountStatusFromV1 } from "./stripe";
-import { eventAccountId } from "./webhook-verify";
+import { toPaymentEvent } from "./stripe-events";
+import { applyPaymentEvents } from "./sync";
 
 export { verifyStripeWebhook, WebhookVerificationError } from "./webhook-verify";
 
-/**
- * Record the event once (stripe_events de-dupes by event id) and apply it.
- * Runs in one transaction: if applying fails, the record rolls back and
- * Stripe's retry processes it again. Returns duplicate: true when this
- * event id was already processed.
- */
-export async function processStripeEvent(event: Stripe.Event): Promise<{ duplicate: boolean }> {
-  const accountId = eventAccountId(event);
-  return withSystem(async (tx) => {
-    await tx
-      .insert(stripeEvents)
-      .values({ id: event.id, type: event.type, accountId })
-      .onConflictDoNothing({ target: stripeEvents.id });
-    // Claim it: only one delivery gets to mark it processed.
-    const claimed = await tx
-      .update(stripeEvents)
-      .set({ processedAt: new Date() })
-      .where(and(eq(stripeEvents.id, event.id), isNull(stripeEvents.processedAt)))
-      .returning({ id: stripeEvents.id });
-    if (claimed.length === 0) return { duplicate: true };
+export type StripeEventOutcome = "applied" | "duplicate" | "ignored";
 
-    if (event.type === "account.updated") {
-      const account = event.data.object;
-      const status = accountStatusFromV1(account);
-      await tx
-        .update(tenants)
-        .set({ stripeChargesEnabled: status.chargesEnabled, stripeDetailsSubmitted: status.detailsSubmitted })
-        .where(eq(tenants.stripeAccountId, account.id));
-    }
-    // Other event types are recorded only; the booking engine reads payment
-    // state from Stripe itself when it acts.
-    return { duplicate: false };
-  });
+/**
+ * Apply one verified Stripe event: re-read the object from Stripe and map
+ * it (./stripe-events.ts), then hand it to the sync layer (./sync.ts),
+ * which records the event id once and applies it in the same transaction.
+ * A failure anywhere throws so the route answers 500 and Stripe retries;
+ * duplicate deliveries come back as { duplicate: true }.
+ */
+export async function processStripeEvent(event: Stripe.Event): Promise<{ duplicate: boolean; outcome: StripeEventOutcome }> {
+  const paymentEvent = await toPaymentEvent(event);
+  const report = await applyPaymentEvents([paymentEvent]);
+  const outcome: StripeEventOutcome = report.duplicates > 0 ? "duplicate" : report.applied > 0 ? "applied" : "ignored";
+  return { duplicate: outcome === "duplicate", outcome };
 }
