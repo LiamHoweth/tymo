@@ -1,14 +1,17 @@
 import "server-only";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
-import { env } from "@tymo/shared/env";
+import { env, stripeKeyMode } from "@tymo/shared/env";
 import type { CustomerStatusLabel, FacilityPublic } from "@tymo/shared/types";
 import { withSystem, type Tx } from "@tymo/db";
 import { bookings, tenants, unitOccupancy } from "@tymo/db/schema";
 import { notify, type NotifyEvent } from "@tymo/platform/email/notify";
 import { getPaymentProvider } from "@tymo/platform/payments";
+import { recordBookingPayment, recordPaymentCanceled, recordRefund } from "@tymo/platform/payments/ledger";
+import type { LedgerStatus } from "@tymo/platform/payments/types";
 import { writeAudit } from "./core/audit";
 import type { TenantRow } from "./core/availability";
-import { zoneLabel } from "./core/time";
+import { checkoutWhenLabel, zoneLabel } from "./core/time";
+import { getResource } from "./core/units";
 
 export type BookingRow = typeof bookings.$inferSelect;
 export type { TenantRow };
@@ -220,6 +223,7 @@ export async function abandonExpiredCheckouts(
     .where(and(eq(bookings.tenantId, tenantId), inArray(bookings.id, ids), eq(bookings.status, "checking_out")))
     .returning({ id: bookings.id, paymentIntentId: bookings.paymentIntentId });
   for (const b of released) {
+    await ledgerCanceled(tx, tenantId, b.paymentIntentId, now);
     await writeAudit(tx, {
       tenantId,
       actorType: "system",
@@ -243,6 +247,7 @@ export async function markExpired(tx: Tx, b: BookingRow, now: Date): Promise<voi
     .update(bookings)
     .set({ status: "expired", paymentStatus: b.paymentIntentId ? "canceled" : b.paymentStatus, ...bump(now) })
     .where(eq(bookings.id, b.id));
+  await ledgerCanceled(tx, b.tenantId, b.paymentIntentId, now);
   await writeAudit(tx, {
     tenantId: b.tenantId,
     actorType: "system",
@@ -252,4 +257,138 @@ export async function markExpired(tx: Tx, b: BookingRow, now: Date): Promise<voi
     reason: "No decision before the approval deadline",
     at: now,
   });
+}
+
+// ------------------------------------------------------------ payment ledger
+
+/** True when payments run against Stripe with a live key (ledger livemode flag). */
+const isLive = () => env.paymentsMode === "stripe" && stripeKeyMode() === "live";
+
+/** Customer-facing copy when the payment provider fails; the raw error is only logged. */
+export const PAYMENT_TROUBLE = "We couldn't reach the payment service. Please try again in a minute.";
+
+/** Log a provider error server-side without leaking it to customers. */
+export function logPaymentError(where: string, err: unknown): void {
+  console.warn(`[booking] ${where}: ${err instanceof Error ? err.message : String(err)}`);
+}
+
+/**
+ * Ledger writes ride inside the booking's transaction but in a savepoint:
+ * money already moved at the provider, so a ledger hiccup must never roll
+ * back the booking change. Webhooks and reconciliation repair the ledger.
+ */
+async function ledgerSafely(tx: Tx, what: string, fn: (sp: Tx) => Promise<unknown>): Promise<void> {
+  try {
+    await tx.transaction(async (sp) => {
+      await fn(sp as unknown as Tx);
+    });
+  } catch (err) {
+    console.error(`[ledger] ${what} not recorded:`, err);
+  }
+}
+
+/** "N1A · Sat, Dec 5 · 10:00–11:00 AM CT" (same text as the payment description). */
+export async function bookingPaymentDescription(tx: Tx, t: Pick<TenantRow, "id" | "timeZone">, b: BookingRow): Promise<string> {
+  const resource = await getResource(tx, t.id, b.resourceId);
+  return `${resource?.code ?? "Booking"} · ${checkoutWhenLabel(b.startsAt, b.endsAt, t.timeZone)}`;
+}
+
+/**
+ * Record a booking payment's state in the ledger with values the engine
+ * already knows (after a hold, capture or failure). Creates the row the
+ * first time, so bookings from before the ledger are covered too.
+ */
+export async function ledgerBookingPayment(
+  tx: Tx,
+  t: Pick<TenantRow, "id" | "timeZone">,
+  b: BookingRow,
+  status: LedgerStatus,
+  extra: {
+    now: Date;
+    paymentIntentId?: string | null;
+    amountCapturedCents?: number;
+    cardBrand?: string | null;
+    cardLast4?: string | null;
+    failureCode?: string | null;
+    failureMessage?: string | null;
+  },
+): Promise<void> {
+  const paymentIntentId = extra.paymentIntentId ?? b.paymentIntentId;
+  if (!paymentIntentId) return;
+  await ledgerSafely(tx, `booking ${b.id} ${status}`, async (sp) => {
+    await recordBookingPayment(sp, {
+      tenantId: t.id,
+      bookingId: b.id,
+      customerId: b.customerId,
+      paymentIntentId,
+      status,
+      currency: b.currency,
+      amountCents: b.priceCents,
+      applicationFeeCents: b.applicationFeeCents,
+      cardBrand: extra.cardBrand !== undefined ? extra.cardBrand : b.cardBrand,
+      cardLast4: extra.cardLast4 !== undefined ? extra.cardLast4 : b.cardLast4,
+      description: await bookingPaymentDescription(sp, t, b),
+      livemode: isLive(),
+      now: extra.now,
+      ...(extra.amountCapturedCents !== undefined ? { amountCapturedCents: extra.amountCapturedCents } : {}),
+      ...(extra.failureCode !== undefined ? { failureCode: extra.failureCode } : {}),
+      ...(extra.failureMessage !== undefined ? { failureMessage: extra.failureMessage } : {}),
+    });
+  });
+}
+
+/** A hold was released: mark the booking's ledger row canceled (if it has one). */
+export async function ledgerCanceled(tx: Tx, tenantId: string, paymentIntentId: string | null, now: Date): Promise<void> {
+  if (!paymentIntentId) return;
+  await ledgerSafely(tx, `payment ${paymentIntentId} canceled`, (sp) => recordPaymentCanceled(sp, tenantId, paymentIntentId, now));
+}
+
+/**
+ * A booking refund Tymo just made: make sure the payment is in the ledger
+ * as captured, then add the refund (who asked for it, Tymo's fee returned).
+ */
+export async function ledgerBookingRefund(
+  tx: Tx,
+  t: Pick<TenantRow, "id" | "timeZone">,
+  b: BookingRow,
+  refund: { refundId: string; amountCents: number; initiatedByUserId: string | null; reason?: string | null },
+  now: Date,
+): Promise<void> {
+  if (!b.paymentIntentId) return;
+  const paymentIntentId = b.paymentIntentId;
+  await ledgerSafely(tx, `refund ${refund.refundId} for booking ${b.id}`, async (sp) => {
+    await recordBookingPayment(sp, {
+      tenantId: t.id,
+      bookingId: b.id,
+      customerId: b.customerId,
+      paymentIntentId,
+      status: "succeeded",
+      currency: b.currency,
+      amountCents: b.priceCents,
+      amountCapturedCents: b.amountCapturedCents,
+      applicationFeeCents: b.applicationFeeCents,
+      cardBrand: b.cardBrand,
+      cardLast4: b.cardLast4,
+      description: await bookingPaymentDescription(sp, t, b),
+      livemode: isLive(),
+      now,
+    });
+    await recordRefund(sp, {
+      tenantId: t.id,
+      paymentIntentId,
+      refundId: refund.refundId,
+      amountCents: refund.amountCents,
+      currency: b.currency,
+      initiatedByUserId: refund.initiatedByUserId,
+      reason: refund.reason ?? null,
+      now,
+    });
+  });
+}
+
+/** Metadata Tymo puts on every refund it makes (the webhook applier recognizes Tymo's refunds by tenant_id). */
+export function refundMetadata(tenantId: string, extra: Record<string, string | null | undefined>): Record<string, string> {
+  const out: Record<string, string> = { tenant_id: tenantId, source: "tymo" };
+  for (const [k, v] of Object.entries(extra)) if (v) out[k] = v;
+  return out;
 }

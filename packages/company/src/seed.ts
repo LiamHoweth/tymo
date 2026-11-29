@@ -15,6 +15,8 @@ import {
   bookings,
   customers,
   operatingHours,
+  paymentTransactions,
+  payouts,
   resourceUnits,
   resources,
   tenants,
@@ -22,10 +24,12 @@ import {
   units,
   users,
 } from "@tymo/db/schema";
+import { estimatedStripeFeeCents } from "@tymo/platform/payments/fees";
 import { materializeBlock, materializeHorizon } from "./core/blocks";
 import { approvalDeadline } from "./core/rules";
-import { addDays, atLocal, localDate, startOfLocalDate, weekdayOf } from "./core/time";
+import { addDays, atLocal, checkoutWhenLabel, localDate, startOfLocalDate, weekdayOf } from "./core/time";
 import { rangeLiteral } from "./core/util";
+import { seedMemberships } from "./seed-memberships";
 
 export interface SeededTenant {
   tenantId: string;
@@ -79,6 +83,13 @@ export async function clearSeedTenants(db: Db): Promise<void> {
     sql`, `,
   );
   const tables = [
+    // Payments ledger and memberships first (they reference bookings, customers and users).
+    "payment_refunds",
+    "payment_disputes",
+    "payouts",
+    "payment_transactions",
+    "memberships",
+    "membership_plans",
     "email_outbox",
     "audit_log",
     "unit_occupancy",
@@ -242,6 +253,7 @@ export async function seed(db: Db, opts: SeedOptions = {}): Promise<SeedResult> 
   await clearSeedTenants(db);
   const redbud = await seedRedbud(db, now, withSamples);
   const cedar = await seedCedar(db, now, withSamples);
+  if (withSamples) await seedMemberships(db, { tenantId: redbud.tenantId, now, stripeAccountId: "acct_fake_redbud" });
   return { redbud, cedar };
 }
 
@@ -269,6 +281,8 @@ async function seedRedbud(db: Db, now: Date, withSamples: boolean): Promise<Seed
       stripeAccountId: "acct_fake_redbud",
       stripeChargesEnabled: true,
       stripeDetailsSubmitted: true,
+      stripePayoutsEnabled: true,
+      stripeAccountSyncedAt: now,
       statementDescriptor: "REDBUD SOCCER",
       createdAt: now,
     })
@@ -447,6 +461,31 @@ async function seedRedbud(db: Db, now: Date, withSamples: boolean): Promise<Seed
         })
         .returning({ id: bookings.id });
       sample[s.key] = { id: b.id, publicToken, paymentIntentId };
+      // The booking's payment in the ledger. Two approved payments carry a
+      // (simulated) Stripe processing fee; the rest show estimates.
+      const stripeFee = s.status === "approved" && s.key !== "a3" ? estimatedStripeFeeCents(priceCents) : null;
+      await db.insert(paymentTransactions).values({
+        tenantId,
+        kind: "booking",
+        bookingId: b.id,
+        customerId: customerRows[s.customer].id,
+        status: s.status === "approved" ? "succeeded" : s.status === "requested" ? "authorized" : "canceled",
+        currency: "usd",
+        amountCents: priceCents,
+        amountCapturedCents: s.status === "approved" ? priceCents : 0,
+        applicationFeeCents: fee,
+        stripeFeeCents: stripeFee,
+        netCents: stripeFee === null ? null : priceCents - stripeFee - fee,
+        settlementCurrency: stripeFee === null ? null : "usd",
+        description: `${s.code} · ${checkoutWhenLabel(startsAt, endsAt, ZONE)}`,
+        cardBrand: s.card[0],
+        cardLast4: s.card[1],
+        stripePaymentIntentId: paymentIntentId,
+        stripeChargeId: s.status === "declined" ? null : `ch_fake_seed_redbud_${n}`,
+        occurredAt: requestedAt,
+        createdAt: requestedAt,
+        updatedAt: decidedAt ?? requestedAt,
+      });
       if (s.status !== "declined") {
         await db.insert(unitOccupancy).values(
           resourceUnitCodes[s.code].map((u) => ({
@@ -467,6 +506,29 @@ async function seedRedbud(db: Db, now: Date, withSamples: boolean): Promise<Seed
         audit.push({ tenantId, actorType: "staff", actorId: s.decidedBy!, action: "booking.decline", targetType: "booking", targetId: b.id, reason: s.declineReason, createdAt: decidedAt! });
       await db.insert(auditLog).values(audit);
     }
+
+    // A few (fake) payouts to the facility's bank: two paid, one on the way.
+    const dayMs = 24 * 3600_000;
+    const payoutSpecs = [
+      { n: 1, amountCents: 41_250, status: "paid" as const, createdDaysAgo: 9, arrivesInDays: -7 },
+      { n: 2, amountCents: 28_770, status: "paid" as const, createdDaysAgo: 4, arrivesInDays: -2 },
+      { n: 3, amountCents: 15_520, status: "in_transit" as const, createdDaysAgo: 1, arrivesInDays: 1 },
+    ];
+    await db.insert(payouts).values(
+      payoutSpecs.map((p) => ({
+        tenantId,
+        stripePayoutId: `po_fake_seed_redbud_${p.n}`,
+        amountCents: p.amountCents,
+        currency: "usd",
+        status: p.status,
+        arrivalDate: new Date(now.getTime() + p.arrivesInDays * dayMs),
+        method: "standard",
+        automatic: true,
+        occurredAt: new Date(now.getTime() - p.createdDaysAgo * dayMs),
+        createdAt: now,
+        updatedAt: now,
+      })),
+    );
   }
 
   return {
@@ -499,6 +561,8 @@ async function seedCedar(db: Db, now: Date, withSamples: boolean): Promise<Seede
       stripeAccountId: "acct_fake_cedar",
       stripeChargesEnabled: true,
       stripeDetailsSubmitted: true,
+      stripePayoutsEnabled: true,
+      stripeAccountSyncedAt: now,
       createdAt: now,
     })
     .returning();
@@ -561,6 +625,25 @@ async function seedCedar(db: Db, now: Date, withSamples: boolean): Promise<Seede
       during: rangeLiteral(startsAt, endsAt),
       kind: "booking",
       bookingId: b.id,
+    });
+    await db.insert(paymentTransactions).values({
+      tenantId,
+      kind: "booking",
+      bookingId: b.id,
+      customerId: customer.id,
+      status: "succeeded",
+      currency: "usd",
+      amountCents: 4000,
+      amountCapturedCents: 4000,
+      applicationFeeCents: 80,
+      description: `Ct1 · ${checkoutWhenLabel(startsAt, endsAt, ZONE)}`,
+      cardBrand: "visa",
+      cardLast4: "4242",
+      stripePaymentIntentId: "pi_fake_seed_cedar_1",
+      stripeChargeId: "ch_fake_seed_cedar_1",
+      occurredAt: now,
+      createdAt: now,
+      updatedAt: now,
     });
     sample.a1 = { id: b.id, publicToken, paymentIntentId: "pi_fake_seed_cedar_1" };
   }

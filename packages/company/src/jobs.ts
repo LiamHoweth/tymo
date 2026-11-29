@@ -2,6 +2,8 @@ import "server-only";
 import { and, eq, isNull, lte, sql } from "drizzle-orm";
 import { withSystem, withTenant } from "@tymo/db";
 import { blocks, bookings, tenants } from "@tymo/db/schema";
+import { getPaymentProvider } from "@tymo/platform/payments";
+import { reconcileTenant } from "@tymo/platform/payments/reconcile";
 import { writeAudit } from "./core/audit";
 import { materializeBlock, materializeHorizon } from "./core/blocks";
 import { addDays, startOfLocalDate } from "./core/time";
@@ -16,6 +18,7 @@ import {
   safeNotify,
   tenantById,
 } from "./internal";
+import { sweepMemberships } from "./memberships";
 
 export interface SweepReport {
   holdsReleased: number;
@@ -23,6 +26,22 @@ export interface SweepReport {
   remindersSent: number;
   bookingsCompleted: number;
   blockOccurrencesMaterialized: number;
+  /** Membership checkouts abandoned long enough to expire (runSweep only). */
+  membershipsExpired: number;
+  /** Facilities whose ledger was reconciled with Stripe this run (Stripe mode, at most hourly each; runSweep only). */
+  tenantsReconciled: number;
+  /** Ledger rows added or fixed by reconciliation this run (runSweep only). */
+  ledgerRowsRepaired: number;
+}
+
+/** Reconcile each facility with Stripe at most this often (in-process; Railway runs one instance). */
+const RECONCILE_EVERY_MS = 60 * 60 * 1000;
+const g = globalThis as unknown as { __tymoLastReconcile?: Map<string, number> };
+const lastReconciled: Map<string, number> = (g.__tymoLastReconcile ??= new Map());
+
+/** Tests: forget when facilities were last reconciled. */
+export function resetReconcileThrottle(): void {
+  lastReconciled.clear();
 }
 
 /**
@@ -43,8 +62,12 @@ export async function runSweep(now?: Date): Promise<SweepReport> {
     remindersSent: 0,
     bookingsCompleted: 0,
     blockOccurrencesMaterialized: 0,
+    membershipsExpired: 0,
+    tenantsReconciled: 0,
+    ledgerRowsRepaired: 0,
   };
   const tenantIds = await withSystem(async (tx) => (await tx.select({ id: tenants.id }).from(tenants)).map((t) => t.id));
+  const provider = await getPaymentProvider();
   for (const tenantId of tenantIds) {
     try {
       const r = await sweepTenant(tenantId, at);
@@ -55,6 +78,27 @@ export async function runSweep(now?: Date): Promise<SweepReport> {
       report.blockOccurrencesMaterialized += r.blockOccurrencesMaterialized;
     } catch (err) {
       console.error(`[sweep] tenant ${tenantId} failed:`, err);
+    }
+    // Memberships: never let a failure there stop the booking sweep.
+    try {
+      const m = await sweepMemberships(tenantId, at);
+      report.membershipsExpired += m?.expired ?? 0;
+    } catch (err) {
+      console.error(`[sweep] memberships for tenant ${tenantId} failed:`, err);
+    }
+    // Ledger vs Stripe, at most hourly per facility (catches missed webhooks).
+    if (provider.mode === "stripe") {
+      const last = lastReconciled.get(tenantId) ?? 0;
+      if (at.getTime() - last >= RECONCILE_EVERY_MS) {
+        lastReconciled.set(tenantId, at.getTime());
+        try {
+          const rec = await reconcileTenant(tenantId);
+          report.tenantsReconciled++;
+          report.ledgerRowsRepaired += rec.inserted + rec.updated;
+        } catch (err) {
+          console.error(`[sweep] reconcile for tenant ${tenantId} failed:`, err);
+        }
+      }
     }
   }
   return report;
@@ -68,6 +112,9 @@ export async function sweepTenant(tenantId: string, now: Date): Promise<SweepRep
     remindersSent: 0,
     bookingsCompleted: 0,
     blockOccurrencesMaterialized: 0,
+    membershipsExpired: 0,
+    tenantsReconciled: 0,
+    ledgerRowsRepaired: 0,
   };
 
   // 1. Checkout holds past their 10 minutes.

@@ -20,7 +20,18 @@ import type {
   StaffContext,
 } from "@tymo/shared/types";
 import { withTenant, type Tx } from "@tymo/db";
-import { auditLog, blocks, bookings, customers, operatingHours, resources, tenants, unitOccupancy, users } from "@tymo/db/schema";
+import {
+  auditLog,
+  blocks,
+  bookings,
+  customers,
+  operatingHours,
+  paymentTransactions,
+  resources,
+  tenants,
+  unitOccupancy,
+  users,
+} from "@tymo/db/schema";
 import { applicationFeeRefundCents, estimatedStripeFeeCents, getPaymentProvider } from "@tymo/platform/payments";
 import { writeAudit } from "./core/audit";
 import { loadActiveBlocks, loadHours } from "./core/availability";
@@ -63,8 +74,13 @@ import {
   cancelPaymentQuietly,
   deleteOccupancy,
   ensureFakeCaptured,
+  ledgerBookingPayment,
+  ledgerBookingRefund,
+  ledgerCanceled,
   lockBooking,
+  logPaymentError,
   markExpired,
+  refundMetadata,
   safeNotify,
   staffStatusLabel,
   tenantById,
@@ -210,6 +226,7 @@ export async function approveBooking(ctx: StaffContext, bookingId: string): Prom
         .update(bookings)
         .set({ status: "payment_failed", paymentStatus: "failed", decidedAt: now, decidedByUserId: ctx.userId, ...bump(now) })
         .where(eq(bookings.id, b.id));
+      await ledgerBookingPayment(tx, t, b, "failed", { now, failureCode: "capture_failed", failureMessage: capture.reason });
       await writeAudit(tx, {
         tenantId: t.id,
         actorType: "staff",
@@ -243,6 +260,7 @@ export async function approveBooking(ctx: StaffContext, bookingId: string): Prom
         ...bump(now),
       })
       .where(eq(bookings.id, b.id));
+    await ledgerBookingPayment(tx, t, b, "succeeded", { now, amountCapturedCents: captured });
     if (!t.testBookingDoneAt) await tx.update(tenants).set({ testBookingDoneAt: now }).where(eq(tenants.id, t.id));
     await writeAudit(tx, {
       tenantId: t.id,
@@ -286,13 +304,15 @@ async function declineInTx(
       const provider = await getPaymentProvider();
       await provider.cancel({ stripeAccountId: t.stripeAccountId, paymentIntentId: b.paymentIntentId, idempotencyKey: `cancel-${b.id}` });
     } catch (err) {
+      logPaymentError(`release hold for ${b.id}`, err);
       return {
         ok: false,
         error: "payment_error",
-        message: `Couldn't release the hold. Try again. (${err instanceof Error ? err.message : String(err)})`,
+        message: "Couldn't release the hold. Try again.",
       };
     }
   }
+  await ledgerCanceled(tx, t.id, b.paymentIntentId, now);
   await deleteOccupancy(tx, t.id, b.id);
   await tx
     .update(bookings)
@@ -378,10 +398,15 @@ export async function cancelBooking(ctx: StaffContext, input: CancelBookingInput
           amountCents: amount,
           refundApplicationFee: true,
           idempotencyKey: `refund-${b.id}-facility`,
+          metadata: refundMetadata(t.id, { booking_id: b.id, initiated_by: ctx.userId }),
         })
         .catch((err: unknown) => ({ ok: false as const, reason: err instanceof Error ? err.message : String(err) }));
-      if (!refund.ok) return { result: { ok: false, error: "payment_error", message: `The refund didn't go through: ${refund.reason}` } };
+      if (!refund.ok) {
+        logPaymentError(`facility refund for ${b.id}`, refund.reason);
+        return { result: { ok: false, error: "payment_error", message: "The refund didn't go through. Nothing was cancelled; try again." } };
+      }
       amount = refund.amountRefundedCents;
+      await ledgerBookingRefund(tx, t, b, { refundId: refund.refundId, amountCents: amount, initiatedByUserId: ctx.userId, reason: message }, now);
     }
     const totalRefunded = b.amountRefundedCents + amount;
     await deleteOccupancy(tx, t.id, b.id);
@@ -482,12 +507,28 @@ export async function getBookingDetail(ctx: StaffContext, bookingId: string): Pr
       return { at: a.createdAt.toISOString(), atLabel: atLabel(a.createdAt, zone), actor, action, reason: a.reason };
     });
     const owner = isOwner(ctx);
-    const fee = b.applicationFeeCents ?? 0;
-    const feeNet = b.amountCapturedCents > 0 ? fee - applicationFeeRefundCents(b.amountRefundedCents, b.amountCapturedCents, fee) : 0;
-    const payout =
-      b.amountCapturedCents > 0
-        ? b.amountCapturedCents - b.amountRefundedCents - feeNet - estimatedStripeFeeCents(b.amountCapturedCents)
-        : null;
+    // Prefer the ledger's actual numbers (Stripe's processing fee, Tymo's fee returned) over estimates.
+    const [ledger] = b.paymentIntentId
+      ? await tx
+          .select({
+            stripeFeeCents: paymentTransactions.stripeFeeCents,
+            applicationFeeCents: paymentTransactions.applicationFeeCents,
+            applicationFeeRefundedCents: paymentTransactions.applicationFeeRefundedCents,
+            amountRefundedCents: paymentTransactions.amountRefundedCents,
+          })
+          .from(paymentTransactions)
+          .where(and(eq(paymentTransactions.tenantId, t.id), eq(paymentTransactions.stripePaymentIntentId, b.paymentIntentId)))
+          .limit(1)
+      : [];
+    const fee = ledger?.applicationFeeCents ?? b.applicationFeeCents ?? 0;
+    const refunded = Math.max(b.amountRefundedCents, ledger?.amountRefundedCents ?? 0);
+    const feeReturned =
+      ledger && ledger.applicationFeeRefundedCents > 0
+        ? ledger.applicationFeeRefundedCents
+        : applicationFeeRefundCents(refunded, b.amountCapturedCents, fee);
+    const feeNet = b.amountCapturedCents > 0 ? fee - Math.min(fee, feeReturned) : 0;
+    const processingFee = ledger?.stripeFeeCents ?? estimatedStripeFeeCents(b.amountCapturedCents);
+    const payout = b.amountCapturedCents > 0 ? b.amountCapturedCents - refunded - feeNet - processingFee : null;
     return {
       bookingId: b.id,
       status: b.status,

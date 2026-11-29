@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, inArray, lte, sql, type SQL } from "drizzle-orm
 import { env } from "@tymo/shared/env";
 import { formatCard } from "@tymo/shared/format";
 import { withSystem } from "@tymo/db";
-import { auditLog, bookingStatus, bookings, customers, resources, tenants, users } from "@tymo/db/schema";
+import { auditLog, bookingStatus, bookings, customers, paymentTransactions, resources, tenants, users } from "@tymo/db/schema";
 import { isUuid } from "./core/rules";
 import { atLabel, durationLeftLabel, queueWhenLabel, zoneLabel } from "./core/time";
 import { HOUR } from "./core/util";
@@ -114,6 +114,12 @@ export interface AdminFacilityRow {
   staffCount: number;
   /** `${companyWebUrl}/book/${slug}` */
   bookingPageUrl: string;
+  /** Facility currency (lower case) for the fee totals below. */
+  currency: string;
+  /** Tymo's application fees net of fees returned by refunds, paid payments in the last 30 days. */
+  platformFees30dCents: number;
+  /** Same, all time. */
+  platformFeesTotalCents: number;
 }
 
 // ------------------------------------------------------------ internals
@@ -459,6 +465,20 @@ export async function listAdminFacilities(): Promise<AdminFacilityRow[]> {
       .select({ tenantId: users.tenantId, n: sql<number>`count(*)::int` })
       .from(users)
       .groupBy(users.tenantId);
+    const netFee = sql`coalesce(${paymentTransactions.applicationFeeCents}, 0) - least(coalesce(${paymentTransactions.applicationFeeCents}, 0), ${paymentTransactions.applicationFeeRefundedCents})`;
+    const since = new Date(now.getTime() - 30 * 24 * HOUR);
+    const feeRows = await tx
+      .select({
+        tenantId: paymentTransactions.tenantId,
+        currency: paymentTransactions.currency,
+        total: sql<number>`coalesce(sum(${netFee}), 0)::int`,
+        recent: sql<number>`coalesce(sum(${netFee}) filter (where ${paymentTransactions.occurredAt} >= ${since.toISOString()}::timestamptz), 0)::int`,
+      })
+      .from(paymentTransactions)
+      .where(eq(paymentTransactions.status, "succeeded"))
+      .groupBy(paymentTransactions.tenantId, paymentTransactions.currency);
+    const feesFor = (tenantId: string, currency: string) =>
+      feeRows.find((f) => f.tenantId === tenantId && f.currency.toLowerCase() === currency.toLowerCase());
     const byTenant = new Map(bookingCounts.map((c) => [c.tenantId, c]));
     const staffByTenant = new Map(staffCounts.map((c) => [c.tenantId, Number(c.n)]));
     return list.map((t) => ({
@@ -472,6 +492,9 @@ export async function listAdminFacilities(): Promise<AdminFacilityRow[]> {
       bookedUpcoming: Number(byTenant.get(t.id)?.bookedUpcoming ?? 0),
       staffCount: staffByTenant.get(t.id) ?? 0,
       bookingPageUrl: `${env.companyWebUrl}/book/${t.slug}`,
+      currency: t.currency,
+      platformFees30dCents: Number(feesFor(t.id, t.currency)?.recent ?? 0),
+      platformFeesTotalCents: Number(feesFor(t.id, t.currency)?.total ?? 0),
     }));
   });
 }
