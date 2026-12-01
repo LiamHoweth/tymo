@@ -6,10 +6,10 @@ never be done without explicit authorization. General Railway setup
 (build commands, Railpack, readiness paths, service names) is in
 [docs/DEPLOY.md](../DEPLOY.md).
 
-> **Status (2026-11-28).** Checked against the integrated code on
-> `payments-stripe-connect`. The three booking apps build and the
-> automated tests pass. **No Railway staging deployment with Stripe test
-> keys has been made yet**, so the staging and production steps below are
+> **Status (2026-11-30).** Updated for the company API (branch
+> `tymo-backend-api`): Stripe keys and payment settings live only on the
+> Tymo project's `tymo-services`. **No deployment with Stripe test keys
+> has been made yet**, so the staging and production steps below are
 > instructions, not a record of something already done.
 
 ## Three environments
@@ -21,7 +21,7 @@ never be done without explicit authorization. General Railway setup
 | Stripe keys | none (or your own `sk_test_` for the CLI) | `sk_test_`, `pk_test_` from the Tymo sandbox | `sk_live_`, `pk_live_` |
 | `TYMO_ALLOW_LIVE_PAYMENTS` | unset | **unset** | `1` |
 | Webhook secret | from `stripe listen` | the sandbox endpoint's `whsec_` | the **live** endpoint's own `whsec_` |
-| Database | embedded PGlite | its own Railway Postgres | its own Railway Postgres, never shared |
+| Database | embedded PGlite | the Tymo project's staging `booking-db` | the Tymo project's production `booking-db`, never shared |
 | `TYMO_FEE_BPS` | unset (dev default 200) | `200` or the rate under test | set deliberately (production default is 0) |
 | Demo flags | n/a | `TYMO_DEMO` and `TYMO_SEED_DEMO` allowed | **never** set |
 
@@ -31,74 +31,77 @@ Railway services run with `NODE_ENV=production`, and in production the
 app **refuses fake payments that weren't chosen on purpose**: a service
 needs `PAYMENTS_MODE=fake` or one of the demo flags (`TYMO_DEMO`,
 `TYMO_SEED_DEMO`, `TYMO_PUBLIC_PREVIEW`), otherwise any payment step fails
-with "Payments are not configured" (`PaymentsNotConfiguredError`). Set
-`PAYMENTS_MODE` explicitly on every booking service anyway, so nobody has
-to remember which flag allows what. On the demo, Tymo's fee shows as 0%
+with "Payments are not configured" (`PaymentsNotConfiguredError`). This check runs in
+`tymo-services`, so only its variables count: a demo flag on a company
+app no longer allows fake payments. Set `PAYMENTS_MODE` explicitly on
+`tymo-services` anyway, so nobody has to remember which flag allows what. On the demo, Tymo's fee shows as 0%
 unless `TYMO_FEE_BPS` is set there.
 
-Use a separate Railway **environment** (or project) for staging so it has
-its own Postgres and variables. Never point staging at production's
-database or production at staging's Stripe sandbox.
+Staging is the `staging` environment of the **Tymo** project, with its own
+`booking-db` and variables. Company apps in their own projects use the
+`tymo-services` of the same environment name. Never point staging at
+production's database or production at staging's Stripe sandbox.
 
-### The staging environment that exists today (set up 2026-11-28)
+### Staging
 
-A `staging` environment in the booking demo's Railway project, duplicated
-from `production`, with its own empty Postgres (seeded with the fictional
-Redbud demo on first boot) and the same deploy branch.
-
-| Service | Staging URL | What changed from production |
+| Service | Project | What is special on staging |
 | --- | --- | --- |
-| `advance-web` (company web) | https://advance-web-staging.up.railway.app | `TYMO_PUBLIC_PREVIEW` and `TYMO_REQUEST_COPY_TO` removed (checkout on, no emails to the team inboxes); `TYMO_DEMO=1` so `/` opens the Redbud demo; `TYMO_SERVICES_URL` = staging Tymo services; health check `/facility/redbud` (the proposal profile page only exists in preview mode) |
-| `redbud-staff` (company services) | https://redbud-staff-staging.up.railway.app | Public domain (one-tap demo sign-in: anyone with the link can act as the fictional owner, so share it only with the team) |
-| `tymo-services` | https://tymo-services-staging.up.railway.app | Public domain; webhook at `/api/stripe/webhook` |
+| `tymo-services` | Tymo | Public domain; webhook at `/api/stripe/webhook`; the only service with Stripe keys |
+| `booking-db` | Tymo | Private Postgres with its own data (copied from the earlier staging database) |
+| `advance-web` (company web) | Advance Soccer Complex | https://advance-web-staging.up.railway.app. No `TYMO_PUBLIC_PREVIEW` (checkout on); `TYMO_DEMO=1` so `/` opens the Redbud demo; health check `/facility/redbud` |
+| `redbud-staff` (company services) | Advance Soccer Complex | https://redbud-staff-staging.up.railway.app. One-tap demo sign-in: anyone with the link can act as the fictional owner, so share it only with the team |
 
-All three: `COMPANY_WEB_URL` and `COMPANY_SERVICES_URL` point at the staging
-URLs above, `TYMO_FEE_BPS=200`, and `PAYMENTS_MODE=fake` **until the Stripe
-test keys are added**. To switch staging to Stripe test mode, set on the
-staging environment only: `STRIPE_SECRET_KEY` (all three services),
-`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (`advance-web`; it is read at build
-time, so the deploy must rebuild), `STRIPE_WEBHOOK_SECRET` (`tymo-services`),
-and `PAYMENTS_MODE=stripe` (all three). Then connect payouts from the staff
-app's Settings before taking any payment: the seeded demo facility carries
-a placeholder `acct_fake_` id that onboarding replaces with a real test
-account. `SESSION_SECRET` was copied from production; rotate it in staging
-if you want the environments fully independent.
+<!-- VERIFY: staging tymo-services public domain in the Tymo project, and whether the cutover in docs/DEPLOY.md is done. -->
+
+Staging `tymo-services` runs `TYMO_FEE_BPS=200` and `PAYMENTS_MODE=fake`
+**until the Stripe test keys are added**. To switch staging to Stripe
+test mode, set on staging `tymo-services` only: `STRIPE_SECRET_KEY`,
+`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (inlined at build time, so the
+deploy must rebuild), `STRIPE_WEBHOOK_SECRET` and `PAYMENTS_MODE=stripe`.
+Paste each secret with `railway variable set <NAME> --stdin`. Then connect
+payouts from the staff app's Settings before taking any payment: the
+seeded demo facility carries a placeholder `acct_fake_` id that
+onboarding replaces with a real test account.
 
 ## Variables by service
 
-Service names are in [docs/DEPLOY.md](../DEPLOY.md). "Company web" is the
-renter-facing site, "company services" the staff app.
+Service names are in [docs/DEPLOY.md](../DEPLOY.md), which also has the
+full variable table. "Company web" is the renter-facing site, "company
+services" the staff app. Both run in the company's own Railway project
+and reach payments only through the company API.
 
-| Variable | tymo-services | company web | company services | Marketing site | Notes |
-| --- | :---: | :---: | :---: | :---: | --- |
-| `DATABASE_URL` | ✓ | ✓ | ✓ | | Same booking database on all three; role must be able to `SET ROLE tymo_app` |
-| `PAYMENTS_MODE` | ✓ | ✓ | ✓ | | `stripe` or `fake`; set the same value on all three. Always set it: in production, an unset value with no Stripe key and no demo flag stops payments |
-| `STRIPE_SECRET_KEY` | ✓ | ✓ | ✓ | | Secret; server only |
-| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | | ✓ | | | Read at **build** time; redeploy after changing it |
-| `STRIPE_WEBHOOK_SECRET` | ✓ | | | | Secret; comma-separate to accept two during a rotation |
-| `TYMO_ALLOW_LIVE_PAYMENTS` | prod only | prod only | prod only | | `1` only in production; without it a live key is refused |
-| `TYMO_FEE_BPS` | ✓ | ✓ | ✓ | | Same value on all three, or fees and the dashboard disagree |
-| `SESSION_SECRET` | ✓ | ✓ | | ✓ | Secret. Required in production: the company web checkout cookies refuse to work without it |
-| `CRON_SECRET` | ✓ | | | | Protects `/api/cron/tick` (sweep, expiry, reconciliation) |
-| `TYMO_INTERNAL_CRON` | ✓ | | | | `1` on a single tymo-services instance runs the sweep every minute |
-| `COMPANY_WEB_URL` | ✓ | ✓ | ✓ | | Public HTTPS URL. Used for booking links, Checkout success/cancel URLs, Billing Portal return, connected account website, wallet domain |
-| `COMPANY_SERVICES_URL` | ✓ | ✓ | ✓ | | Must be reachable **by the owner's browser** for Connect onboarding return and refresh |
-| `TYMO_SERVICES_URL` | ✓ | ✓ | ✓ | | Base URL of tymo-services |
-| `RESEND_API_KEY`, `EMAIL_FROM` | ✓ | ✓ | ✓ | ✓ | Email delivery |
-| `TYMO_DEMO`, `TYMO_SEED_DEMO` | demo/staging only | | demo/staging only | | Never for a real facility. Either one (or `TYMO_PUBLIC_PREVIEW` on company web) also allows fake payments in production |
-| `STRIPE_SMOKE_ACCOUNT` | | | | | Local only, for `npm run stripe:smoke` |
+| Variable | tymo-services | company web | company services | Notes |
+| --- | :---: | :---: | :---: | --- |
+| `DATABASE_URL` | ✓ | | | `${{booking-db.DATABASE_URL}}`; role must be able to `SET ROLE tymo_app` |
+| `PAYMENTS_MODE` | ✓ | | | `stripe` or `fake`. Always set it: in production, an unset value with no Stripe key and no demo flag stops payments |
+| `STRIPE_SECRET_KEY` | ✓ | | | Secret; server only |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | ✓ | | | Inlined at **build** time; redeploy with a rebuild after changing it. Browsers get it, with the facility's connected account id, from `FacilityPublic.payments` through the company API |
+| `STRIPE_WEBHOOK_SECRET` | ✓ | | | Secret; comma-separate to accept two during a rotation |
+| `TYMO_ALLOW_LIVE_PAYMENTS` | prod only | | | `1` only in production, and not before PRODUCTION_READINESS is done; without it a live key is refused |
+| `TYMO_FEE_BPS` | ✓ | | | Fees are computed only here |
+| `SESSION_SECRET` | ✓ | ✓ | | Secret. Required in production: the company web checkout cookies refuse to work without it |
+| `CRON_SECRET` | ✓ | | | Protects `/api/cron/tick` (sweep, expiry, reconciliation) |
+| `TYMO_INTERNAL_CRON` | ✓ | | | `1` on exactly one tymo-services per environment runs the sweep every minute |
+| `TYMO_API_CLIENTS` | ✓ | | | Company credentials (hashes, app kind, tenants, app URL). Each entry's `url` is where Checkout success/cancel, Billing Portal return, Connect onboarding return and the wallet domain point for that tenant |
+| `TYMO_API_URL`, `TYMO_API_KEY` | | ✓ | ✓ | Public HTTPS URL of tymo-services, and this app's own key |
+| `COMPANY_WEB_URL`, `COMPANY_SERVICES_URL` | ✓ | | | Fallbacks when a tenant has no `TYMO_API_CLIENTS` entry for that app |
+| `TYMO_SERVICES_URL` | ✓ | | | Its own public URL |
+| `RESEND_API_KEY`, `EMAIL_FROM` | ✓ | | | Email delivery |
+| `TYMO_SEED_DEMO` | fresh demo database only | | | Never for a real facility. Also allows fake payments in production |
+| `TYMO_DEMO` | | staging | demo only | Never for a real facility |
+| `STRIPE_SMOKE_ACCOUNT` | staging, or inline | | | For `npm run stripe:smoke` run inside the container |
 
-**Public URLs needed for Stripe test mode on staging.** The current demo
-keeps tymo-services and the staff app private. For Stripe:
+**Public URLs needed for Stripe test mode on staging.**
 
-1. **tymo-services** needs a public domain so Stripe can reach
-   `/api/stripe/webhook`. Only that route (and `/api/health`) must work
-   publicly; `/admin` stays behind its sign-in and `/api/cron/tick`
-   behind `CRON_SECRET`.
+1. **tymo-services** has a public domain: company apps in other projects
+   call it, and Stripe reaches `/api/stripe/webhook`. `/admin` stays
+   behind its sign-in, `/api/cron/tick` behind `CRON_SECRET` and
+   `/api/company/v1/*` behind company credentials.
 2. **company services** needs a public domain for the owner to return
    from Stripe onboarding. Staff routes stay behind staff sign-in.
 3. **company web** needs its public HTTPS domain for Apple Pay / Google
-   Pay (registered per connected account).
+   Pay (registered per connected account). Both URLs must match the
+   apps' `TYMO_API_CLIENTS` entries.
 
 ## The payments migration
 
@@ -126,8 +129,8 @@ new tables and turns on forced row-level security for every table with a
 
 1. Deploy **tymo-services** first and wait until `/api/health` returns
    `{"status":"ok"}`. Its logs say "Migrations applied; …".
-2. Then deploy company services and company web. Their new code reads
-   the new columns and tables.
+2. Then deploy company services and company web. They have no database
+   access; they only need tymo-services to be up.
 
 ## Webhook endpoint per environment
 
@@ -152,7 +155,7 @@ signing secrets; never copy one into the other environment.
 | Webhook deliveries | Recent deliveries answered 200 | Stripe → Developers → Webhooks → endpoint |
 | Send a test event | 200, and tymo-services logs one `[stripe] <type> <id> … applied`, `ignored` or `duplicate` line | `stripe trigger … --stripe-account acct_...` (a Dashboard test event has no connected account, so it is logged as ignored) |
 | Owner **Payments** page | Loads; "Last synced" recent after **Sync with Stripe** | `/staff/payments` |
-| Logs | No `StripeKeyError`, no `Payments are not configured`, no `SESSION_SECRET is not set`, no repeated `[stripe] … failed` | Railway logs per service |
+| Logs | No `StripeKeyError`, no `Payments are not configured`, no `SESSION_SECRET is not set`, no repeated `[stripe] … failed` or `[api] … failed`; company apps show no `Tymo services is unreachable` | Railway logs per service |
 
 What the two configuration errors mean:
 
@@ -160,8 +163,9 @@ What the two configuration errors mean:
   key without `TYMO_ALLOW_LIVE_PAYMENTS=1`. The message never contains
   the key.
 - `Payments are not configured` (`PaymentsNotConfiguredError`): a
-  production service has no Stripe key and wasn't marked as a demo. Set
-  `PAYMENTS_MODE=stripe` plus the key, or `PAYMENTS_MODE=fake` for a demo.
+  production tymo-services has no Stripe key and wasn't marked as a demo.
+  Set `PAYMENTS_MODE=stripe` plus the key, or `PAYMENTS_MODE=fake` for a
+  demo, on tymo-services.
 
 ## Rollback
 
@@ -187,25 +191,25 @@ Each needs a named founder's go-ahead in writing, in advance:
 
 1. Put a live Stripe key (`sk_live_`, `rk_live_`, `pk_live_`) on any
    service, or set `TYMO_ALLOW_LIVE_PAYMENTS=1`.
-2. Switch the public demo to `PAYMENTS_MODE=stripe`.
-3. Run a destructive migration (drop, rename, type change) or
-   `npm run db:reset` / `db:seed` against any Railway database.
-   `db:reset` wipes all data.
-4. Point local tools, tests or the smoke script at a Railway database or
+2. Put a Stripe key, `DATABASE_URL` or any other platform secret on a
+   company app. Those live only on tymo-services.
+3. Switch the public demo (production tymo-services) to `PAYMENTS_MODE=stripe`.
+4. Run a destructive migration (drop, rename, type change) or
+   `npm run db:reset` / `db:seed` / `copy-tables.cjs import --replace`
+   against any Railway database. Each of them wipes or overwrites data.
+5. Point local tools, tests or the smoke script at a Railway database or
    use production credentials on a laptop.
-5. Change `TYMO_FEE_BPS` or a facility's `platform_fee_bps` in
+6. Change `TYMO_FEE_BPS` or a facility's `platform_fee_bps` in
    production.
-6. Change the live webhook endpoint or its event list in Stripe.
-7. Refund, cancel or capture real payments, or delete or reject a
+7. Change the live webhook endpoint or its event list in Stripe.
+8. Refund, cancel or capture real payments, or delete or reject a
    connected account, from Tymo's platform Dashboard.
-8. Set `TYMO_DEMO` or `TYMO_SEED_DEMO` on a deployment that serves a
+9. Set `TYMO_DEMO` or `TYMO_SEED_DEMO` on a deployment that serves a
    real facility.
 
 ## Deploy branch
 
 Each Railway service deploys from the Git branch configured in its own
 service settings (**Settings → Source**), watching the paths listed in
-[docs/DEPLOY.md](../DEPLOY.md). This work lives on
-`payments-stripe-connect`; merging it into a watched branch deploys it.
-Check which branch each service watches before merging, and deploy
-tymo-services first.
+[docs/DEPLOY.md](../DEPLOY.md). Check which branch each service watches
+before merging, and deploy tymo-services first.

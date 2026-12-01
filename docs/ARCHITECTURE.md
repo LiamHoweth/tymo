@@ -25,9 +25,9 @@ company's (facility's) website and services. Logic lives in packages.
 | Path | What it is |
 | --- | --- |
 | `apps/tymo-web/` | Marketing, company intake (`POST /api/intake`) and quote intake (`POST /api/quote`) with its own private Postgres database |
-| `apps/tymo-services/` | Readiness (`/api/health`), Stripe webhook (`/api/stripe/webhook`), sweep (`/api/cron/tick` + optional in-process scheduler), dev outbox |
-| `apps/company-web/` | Facility landing (`/facility/[slug]`), renter booking flow and private booking pages (`/book/[slug]`) |
-| `apps/company-services/` | Staff app (`/staff`), staff sign-in, owner Stripe Connect onboarding (`/api/stripe/connect/*`) |
+| `apps/tymo-services/` | The booking backend: company API (`/api/company/v1/<op>`), readiness (`/api/health`), Stripe webhook (`/api/stripe/webhook`), sweep (`/api/cron/tick` + optional in-process scheduler), admin console, email outbox |
+| `apps/company-web/` | Facility landing (`/facility/[slug]`), renter booking flow and private booking pages (`/book/[slug]`), over the company API |
+| `apps/company-services/` | Staff app (`/staff`), staff sign-in, owner Stripe Connect onboarding (`/api/stripe/connect/*`), over the company API |
 | `packages/db/src/schema.ts` | The schema: the contract every module codes against |
 | `packages/db/src/index.ts` | `getDb`, `withTenant`, `withSystem` |
 | `packages/db/drizzle/` | Migrations (generated + hand-written SQL in `custom/`) |
@@ -54,11 +54,64 @@ operators read them through the service shell.
 **URLs.** Each app has its own base URL (`COMPANY_WEB_URL`,
 `COMPANY_SERVICES_URL`, `TYMO_SERVICES_URL`, `TYMO_WEB_URL`; local
 defaults ports 3000, 3001, 3002, 3003). Booking links in emails use the
-company website; sign-in, staff and Stripe return links use company services.
+company website; sign-in, staff and Stripe return links use company
+services. In a deployment, each tenant's company URLs come from its
+`TYMO_API_CLIENTS` entries (`companyUrls(slug)`); `COMPANY_WEB_URL` and
+`COMPANY_SERVICES_URL` are fallbacks.
+
+## Company API
+
+Company apps run in each company's own Railway project with no database
+URL and no provider secrets. They call Tymo services at
+`POST /api/company/v1/<op>` with `Authorization: Bearer <TYMO_API_KEY>`
+(`packages/platform/src/api/client.ts`). The route is transport only;
+policy is `handleCompanyApi` in `packages/company/src/api-server.ts`.
+
+**Operations.** Only ops in `API_OPS` (`packages/platform/src/api/ops.ts`)
+exist. Each has an app (`web`, `staff` or `any`) and a kind that says
+where the tenant comes from:
+
+| Kind | Tenant comes from |
+| --- | --- |
+| `slug` | `args[0]`, the facility slug (renter booking and public membership ops) |
+| `staff` | The staff session token in `x-tymo-staff-session`. The client's ctx is never sent or trusted. Some ops also need the owner role |
+| `session` | The fake checkout session's tenant, looked up on the server |
+| `auth` | The credential's own tenants (staff sign-in links, demo sign-in) |
+| `client` | No tenant; rate limits are keyed by the credential id |
+
+**Credentials.** One per company app per environment:
+`tymo_<id>_<secret>`. Tymo services keeps only its sha256 in
+`TYMO_API_CLIENTS` (`packages/shared/src/company-clients.ts`), with the app
+kind, the tenant slugs it covers, the app's public URL and a `demo` flag
+(needed for one-tap demo sign-in). A call is refused unless the key
+matches (constant-time compare), the op belongs to that app kind, and the
+tenant is one the credential covers. Removing an entry revokes it.
+`packages/platform/scripts/issue-company-key.mjs` issues and rotates keys
+without printing them. Development without `TYMO_API_CLIENTS` accepts one
+local key for every app and tenant; production never does.
+
+**Staff sessions** live in Tymo services. The staff app only keeps the raw
+session token in its own httpOnly cookie
+(`@tymo/platform/auth/remote`).
+
+**Remote stubs.** `@tymo/company/remote/*` and
+`@tymo/platform/security/rate-limit-remote` keep the engine's function
+signatures, so company app call sites look the same as before. ESLint
+(`eslint.config.mjs`) forbids runtime imports of `@tymo/db`,
+`@tymo/platform/auth`, `@tymo/platform/payments`, `@tymo/platform/email`,
+the local rate limiter and any non-remote `@tymo/company` module in
+`apps/company-web` and `apps/company-services`. Type-only imports are
+allowed.
+
+Errors come back as `{ ok: false, error: { code } }` with codes
+`unauthorized`, `forbidden`, `unknown_op`, `bad_request`, `signed_out`,
+`owner_only`, `permission` and `internal`
+(`packages/platform/src/api/wire.ts`). Dates travel as `{"$date": ...}`.
 
 **Local database.** `npm run dev` serves one embedded PGlite over the
 Postgres protocol on 127.0.0.1:5433 (`packages/company/scripts/dev-db.ts`);
-every app connects to it. Its multiplexer queues other clients while one is
+Tymo services connects to it, and the company apps reach it through the
+company API with the local development key. Its multiplexer queues other clients while one is
 in a transaction, so tenant settings never leak between apps. Tests use
 in-memory PGlite directly.
 

@@ -5,9 +5,12 @@ Step-by-step for the founding team. No code needed. Do every step in
 Tymo's Stripe account is activated with TYMO LLC's business details and
 someone deliberately switches on live keys.
 
-> **Status (2026-11-28).** The code side is finished and tested with a
+> **Status (2026-11-30).** The code side is finished and tested with a
 > simulated Stripe. **None of these Stripe steps has been done yet**, and
-> Tymo's code has not yet talked to a real Stripe sandbox. The Dashboard
+> Tymo's code has not yet talked to a real Stripe sandbox. Every Stripe
+> key and secret goes on one service: `tymo-services` in the **Tymo**
+> Railway project (staging environment for test mode). Company apps hold
+> no Stripe variables. The Dashboard
 > steps come from Stripe's docs, and Stripe renames menus from time to
 > time; if a label below doesn't match, search the Dashboard for the
 > setting's name.
@@ -16,7 +19,9 @@ someone deliberately switches on live keys.
 
 - Keys and signing secrets go **only** into Railway variables (or your own
   `.env.local` on your laptop). Never paste them into chat, email, issues,
-  docs or this repository. The repo is public.
+  docs or this repository. The repo is public. Set them with
+  `railway variable set <NAME> --stdin` and paste the value, or in the
+  Railway dashboard; never as a command-line argument.
 - Use test keys (`sk_test_`, `pk_test_`) everywhere except the production
   deployment. The app refuses live keys unless `TYMO_ALLOW_LIVE_PAYMENTS=1`
   is also set.
@@ -96,14 +101,16 @@ Open **Developers → API keys** inside the sandbox.
 
 | Key | Looks like | Where it goes | Who reads it |
 | --- | --- | --- | --- |
-| Publishable key | `pk_test_...` | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` on the **company web** service | Built into the booking page (safe to be public). Changing it needs a rebuild/redeploy |
-| Secret key | `sk_test_...` | `STRIPE_SECRET_KEY` on **tymo-services**, **company web** and **company services** | Server only. Never in the browser |
-| (later) Live secret key | `sk_live_...` | Production services only, together with `TYMO_ALLOW_LIVE_PAYMENTS=1` | Only after [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) is complete |
+| Publishable key | `pk_test_...` | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` on staging **tymo-services** | Safe to be public. tymo-services sends it to the booking page with the facility's connected account id (`FacilityPublic.payments`). It is inlined at build time, so changing it needs a rebuild/redeploy of tymo-services |
+| Secret key | `sk_test_...` | `STRIPE_SECRET_KEY` on staging **tymo-services** only | Server only. Never in the browser, never on a company app |
+| (later) Live secret key | `sk_live_...` | Production tymo-services only, together with `TYMO_ALLOW_LIVE_PAYMENTS=1` | Only after [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) is complete |
 
-Also set `PAYMENTS_MODE=stripe` on those three services. On a laptop,
-no secret key means simulated (fake) payments. On Railway, a service with
-no key that isn't marked as a demo refuses to take payments at all, so a
-forgotten key shows up as an error, never as unpaid bookings. Full
+Also set `PAYMENTS_MODE=stripe` and `TYMO_FEE_BPS` on the same
+tymo-services. Only tymo-services reads them; company website and staff
+app need no payment variables at all. On a laptop, no secret key means
+simulated (fake) payments. On Railway, a tymo-services with no key that
+isn't marked as a demo refuses to take payments at all, so a forgotten
+key shows up as an error, never as unpaid bookings. Full
 variable table:
 [RAILWAY_DEPLOYMENT.md](RAILWAY_DEPLOYMENT.md).
 
@@ -123,12 +130,26 @@ Tymo needs one endpoint that receives **events on connected accounts**.
 3. **API version:** `2026-11-18.endive` (the version the code is pinned
    to). Tymo re-reads each object from Stripe, so a mismatch isn't fatal,
    but keep them equal.
-4. **URL:** `https://<public tymo-services domain>/api/stripe/webhook`.
-   The tymo-services service needs a public domain for this; see
-   [RAILWAY_DEPLOYMENT.md](RAILWAY_DEPLOYMENT.md).
+4. **URL:** `https://<staging tymo-services domain>/api/stripe/webhook`,
+   the public domain of `tymo-services` in the Tymo project's staging
+   environment; see [RAILWAY_DEPLOYMENT.md](RAILWAY_DEPLOYMENT.md).
 5. **Events:** select the list below.
 6. Save, then reveal the **Signing secret** (`whsec_...`) and put it in
-   `STRIPE_WEBHOOK_SECRET` on **tymo-services** only. Redeploy.
+   `STRIPE_WEBHOOK_SECRET` on staging **tymo-services** only. Redeploy.
+
+**Or create it with the script.** Once `STRIPE_SECRET_KEY` is on staging
+tymo-services, `npm run stripe:webhook` creates (or recreates) the endpoint
+with the pinned API version and exactly the events below, and prints only
+the signing secret, straight into Railway. It refuses live keys.
+
+```bash
+railway ssh -p Tymo -s tymo-services -e staging -- \
+  "cd /app && npm run -s stripe:webhook -- https://<staging tymo-services domain>/api/stripe/webhook" \
+  | railway variable set STRIPE_WEBHOOK_SECRET --stdin -p Tymo -s tymo-services -e staging
+```
+
+Recreating deletes the old endpoint with the same URL, so it also rotates
+the secret.
 
 The event list is `STRIPE_WEBHOOK_EVENTS` in
 `packages/platform/src/payments/stripe-events.ts` (47 events). Select
@@ -161,7 +182,9 @@ Notes:
 
 ## 6. Connect a test facility
 
-1. Sign in to the staff app as the owner of the test facility.
+1. Sign in to the staff app (staging `redbud-staff`) as the owner of the
+   test facility. Stripe sends the owner back to the URL in that app's
+   `TYMO_API_CLIENTS` entry, so it must be the app's public address.
 2. **Settings → Connect payouts**. Stripe's hosted onboarding opens.
 3. In test mode, use Stripe's test data (values from Stripe's Connect
    testing docs; not yet tried by the team):
@@ -259,6 +282,28 @@ stripe trigger payment_intent.succeeded --stripe-account acct_...
 
 More recipes: [PAYMENT_TESTING.md](PAYMENT_TESTING.md#stripe-cli-recipes).
 
+### Smoke test on staging
+
+`npm run stripe:smoke` checks Tymo's Stripe calls against one onboarded
+test connected account. Run it **inside** the staging tymo-services
+container with `railway ssh`, which already has the test key, so the key
+never reaches a laptop. Don't use `railway run`: it copies the variables
+to your machine.
+
+```bash
+railway ssh -p Tymo -s tymo-services -e staging
+# inside the container:
+cd /app        # check with `ls package.json`
+STRIPE_SMOKE_ACCOUNT=acct_... npm run stripe:smoke
+```
+
+`STRIPE_SMOKE_ACCOUNT` (not a secret) can be given inline like this or
+set on staging tymo-services. Use the Redbud test account from step 6
+(Stripe → Connect → Accounts). Optional
+`STRIPE_SMOKE_WALLET_DOMAIN=<staging company web host>` runs the wallet
+step. The script refuses live keys and prints PASS / FAIL / SKIP per
+step.
+
 ## 11. Going live later (not now)
 
 Only after [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) and with
@@ -267,6 +312,7 @@ explicit sign-off from the founders:
 1. Activate the platform account with TYMO LLC's details and bank account.
 2. Repeat steps 3 to 5 in **live mode** (Connect settings, branding, live
    webhook endpoint with its own signing secret).
-3. Put live keys only on the **production** services, with
-   `TYMO_ALLOW_LIVE_PAYMENTS=1` and a deliberate `TYMO_FEE_BPS`.
+3. Put live keys only on **production tymo-services** in the Tymo
+   project, with `TYMO_ALLOW_LIVE_PAYMENTS=1` and a deliberate
+   `TYMO_FEE_BPS`.
 4. Each real facility onboards itself with its own business details.

@@ -30,6 +30,12 @@ Checked on 2026-11-28 against the integrated code on the
 
 Test-by-test results are in [PAYMENT_TESTING.md](PAYMENT_TESTING.md).
 
+Since 2026-11-30 (branch `tymo-backend-api`) company apps reach payments
+only through the company API. STRIPE_SETUP.md and RAILWAY_DEPLOYMENT.md
+are updated for that: every Stripe variable lives on `tymo-services` in
+the Tymo Railway project. Other docs here may still say "all three
+booking services"; read that as tymo-services.
+
 ## Ground rules
 
 - No live Stripe keys anywhere except production, and only with
@@ -44,7 +50,9 @@ Test-by-test results are in [PAYMENT_TESTING.md](PAYMENT_TESTING.md).
 
 | Thing | Value |
 | --- | --- |
-| Webhook URL | `<public tymo-services URL>/api/stripe/webhook`, events on connected accounts |
+| Where keys go | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (build time), `PAYMENTS_MODE`, `TYMO_FEE_BPS`: tymo-services in the Tymo project only. Test mode: staging environment |
+| Webhook URL | `<public tymo-services URL>/api/stripe/webhook`, events on connected accounts. `npm run stripe:webhook` creates the test endpoint |
+| Smoke test | `npm run stripe:smoke` inside staging tymo-services via `railway ssh` |
 | Event list | `STRIPE_WEBHOOK_EVENTS` in `packages/platform/src/payments/stripe-events.ts` |
 | Stripe API version | `2026-11-18.endive` (stripe-node 23.2.0), pinned in `stripe-client.ts` |
 | Fee setting | `TYMO_FEE_BPS` (default), `tenants.platform_fee_bps` (per facility), `tenants.platform_fee_fixed_cents` |
