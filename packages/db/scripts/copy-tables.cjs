@@ -11,8 +11,11 @@
  *
  * import refuses a target that already has tenants unless --replace is given,
  * and runs in one transaction with FK/trigger checks deferred
- * (session_replication_role = replica), then re-checks foreign keys.
+ * (session_replication_role = replica), so check foreign keys afterwards
+ * (no orphan rows) along with row counts, RLS and the tymo_app role.
  */
+// CommonJS on purpose: injected into running containers and run with NODE_PATH, outside any build.
+/* eslint-disable @typescript-eslint/no-require-imports */
 const pg = require("pg");
 const zlib = require("node:zlib");
 
