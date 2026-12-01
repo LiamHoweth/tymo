@@ -5,12 +5,12 @@ Step-by-step for the founding team. No code needed. Do every step in
 Tymo's Stripe account is activated with TYMO LLC's business details and
 someone deliberately switches on live keys.
 
-> **Status (2026-11-30).** The code side is finished and tested with a
-> simulated Stripe. **None of these Stripe steps has been done yet**, and
-> Tymo's code has not yet talked to a real Stripe sandbox. Every Stripe
-> key and secret goes on one service: `tymo-services` in the **Tymo**
-> Railway project (staging environment for test mode). Company apps hold
-> no Stripe variables. The Dashboard
+> **Status (2026-11-30).** Stripe test mode is enabled on the Tymo
+> project's staging `tymo-services`, and the Connect webhook received
+> sandbox events. Redbud's connected account still needs hosted
+> onboarding. See [PAYMENT_TESTING.md](PAYMENT_TESTING.md) for the smoke
+> and walkthrough results. Store Stripe variables on `tymo-services`
+> in the **Tymo** Railway project. The Dashboard
 > steps come from Stripe's docs, and Stripe renames menus from time to
 > time; if a label below doesn't match, search the Dashboard for the
 > setting's name.
@@ -41,10 +41,10 @@ someone deliberately switches on live keys.
 | Webhook delivery, retries, duplicate and out-of-order tests | Tymo receiving application fees as payouts (needs Tymo's bank account) |
 | Disputes with Stripe's dispute test card | Responding to real disputes (the facility does this) |
 | Apple Pay and Google Pay in test mode on a real device | Apple Pay / Google Pay with real cards on the production domain |
-| Test clocks on the platform account (on connected accounts: not confirmed yet) | Stripe Tax registration (only if the team decides to use it) |
+| Test clocks on the platform account and sandbox connected accounts | Stripe Tax registration (only if the team decides to use it) |
 
-"Works today" means Stripe allows it without the EIN. The team hasn't
-run any of it against Stripe yet.
+"Works today" means Stripe allows it without the EIN. See
+[PAYMENT_TESTING.md](PAYMENT_TESTING.md) for Tymo's sandbox checks.
 
 ## 1. Create Tymo's Stripe account
 

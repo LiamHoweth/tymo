@@ -13,9 +13,9 @@ Railway demo (fake mode) and a staging deployment (Stripe test mode).
 > - **Browser, fake mode:** the lead ran the membership, refund,
 >   dashboard and permission checks marked "Pass (browser, fake mode)"
 >   on local dev after a fresh `npm run db:reset`.
-> - **Not run:** anything against real Stripe. That means the smoke script,
->   real webhook deliveries, real 3-D Secure, test clocks, wallets and the
->   whole of part B. There were no Stripe test keys in this environment.
+> - **Staging Stripe (2026-11-30, `tymo-backend-api`):** Stripe test mode
+>   is enabled on staging `tymo-services`. The Connect webhook processed
+>   signed test events. The smoke run and Part B results are below.
 
 ## Automated tests
 
@@ -43,7 +43,7 @@ pull request.
 
 Status key: **Pass (automated, file)** = covered by a test in that file
 and the suite passed. **Pass (browser, fake mode)** = checked by hand on
-local dev. **Not run — needs Stripe test keys** = only provable against
+local dev. **Not run on staging** = still needs a test against
 Stripe's sandbox. **Gap** = nothing covers it yet.
 
 Paths below are shortened after first use: `booking-flow`, `isolation`,
@@ -56,14 +56,14 @@ Paths below are shortened after first use: `booking-flow`, `isolation`,
 | --- | --- | --- | --- |
 | 1 | Successful payment: hold, approve, capture once for the exact amount | `packages/company/tests/booking-flow.test.ts` → "6: approving twice captures once, for the exact amount"; `payments-engine.test.ts` → "request: an authorized row with fee, card, currency and customer", "approve: succeeded with the captured amount"; `packages/platform/src/payments/stripe.test.ts` → createHold and capture tests | Pass (automated, booking-flow, payments-engine, stripe) |
 | 2 | Declined card keeps checkout open; retry works | `booking-flow.test.ts` → "9: a declined card keeps the checkout open and a retry works"; `stripe.test.ts` → "reports the decline message from last_payment_error"; `apps/company-web/src/components/booking/card-errors.test.ts` → "never echoes a bank's raw decline text"; `memberships.test.ts` → "a declined card keeps the membership unpaid with a message" | Pass (automated, booking-flow, stripe, card-errors, memberships); Pass (browser, fake mode) for the membership checkout |
-| 3 | Authentication required (3-D Secure) | `stripe.test.ts` → "maps every PaymentIntent status"; `memberships.test.ts` → "an authentication card needs action first, then completes when authenticated"; `card-errors.test.ts` → "explains a failed or abandoned 3-D Secure check" | Pass (automated, stripe, memberships, card-errors); Pass (browser, fake mode). Real 3-D Secure dialog: Not run — needs Stripe test keys |
+| 3 | Authentication required (3-D Secure) | `stripe.test.ts` → "maps every PaymentIntent status"; `memberships.test.ts` → "an authentication card needs action first, then completes when authenticated"; `card-errors.test.ts` → "explains a failed or abandoned 3-D Secure check" | Pass (automated, stripe, memberships, card-errors); Pass (browser, fake mode). Real 3-D Secure dialog: not run on staging. The smoke test confirmed the authentication requirement. |
 | 4 | Subscription creation (pending → active only from verified state) | `memberships.test.ts` → "creates a pending membership and a hosted checkout on the facility's account", "a good card makes an active membership with a period and a ledger row carrying Tymo's fee", "returning with a session that isn't complete stays Confirming payment", "returning from a completed checkout confirms it server-side before any webhook"; `stripe.test.ts` → "creates a subscription-mode session on the connected account with Tymo's percent fee" | Pass (automated, memberships, stripe); Pass (browser, fake mode) |
-| 5 | Subscription renewal paid | `memberships.test.ts` → "a paid renewal adds a ledger row and advances the period"; `membership-sync.test.ts` → "invoice before payment ends with one linked ledger row", "payment before invoice ends with one linked ledger row" | Pass (automated, memberships, membership-sync). Real renewal: Not run — needs Stripe test keys |
+| 5 | Subscription renewal paid | `memberships.test.ts` → "a paid renewal adds a ledger row and advances the period"; `membership-sync.test.ts` → "invoice before payment ends with one linked ledger row", "payment before invoice ends with one linked ledger row" | Pass (automated, memberships, membership-sync). Sandbox smoke renewal: failed with a draft invoice. |
 | 6 | Failed renewal → past due, and recovery | `memberships.test.ts` → "a failed renewal makes the membership past due with the reason, and a paid retry recovers it", "the 0341 card pays now but its renewals fail"; `membership-sync.test.ts` → "a failed attempt records the reason in words; a paid invoice clears it; a late failure doesn't undo a payment" | Pass (automated, memberships, membership-sync); Pass (browser, fake mode) |
 | 7 | Cancellation: at period end, now, resume | `memberships.test.ts` → "owner cancels at period end and resumes; staff can't", "owner cancels now"; `stripe.test.ts` → `setCancelAtPeriodEnd` and `cancelSubscriptionNow` tests ("cancels immediately without proration"); `stripe-map.test.ts` → "treats a flexible-mode cancel_at as cancel at period end" | Pass (automated, memberships, stripe, stripe-map) |
 | 8 | Full refund | `booking-flow.test.ts` → "12: cancelling after approval refunds in full before the cutoff and refuses after"; `payments-engine.test.ts` → "customer cancel after approval: a refund row with no staff member, Tymo's fee returned"; `stripe.test.ts` → "refunds from the facility's balance and returns Tymo's fee in proportion" | Pass (automated, booking-flow, payments-engine, stripe) |
 | 9 | Partial refund (owner only) | `booking-flow.test.ts` → "staff can only refund in full; the owner can refund part"; `payments-engine.test.ts` → "owner partial refund on cancel: refund row by the owner, proportional fee returned"; `finance.test.ts` → "refunds part, then the rest, recording who did it and Tymo's fee returned" | Pass (automated, booking-flow, payments-engine, finance); Pass (browser, fake mode): $10 of a $45 membership payment, "Partly refunded", $0.20 of Tymo's fee returned |
-| 10 | Connect onboarding (Accounts v2, full Dashboard, fees and losses to Stripe; country and currency) | `stripe.test.ts` → "creates an Accounts v2 account: full Dashboard, facility pays fees, Stripe carries losses", "creates a v2 onboarding link", "maps account status", "uses the facility's country (lower case for Accounts v2) and currency"; `payments-connect.test.ts` → "creates the account in the facility's country and currency", "refreshes every status column and registers the wallet domain once charges work" | Pass (automated, stripe, payments-connect). Real hosted onboarding: Not run — needs Stripe test keys |
+| 10 | Connect onboarding (Accounts v2, full Dashboard, fees and losses to Stripe; country and currency) | `stripe.test.ts` → "creates an Accounts v2 account: full Dashboard, facility pays fees, Stripe carries losses", "creates a v2 onboarding link", "maps account status", "uses the facility's country (lower case for Accounts v2) and currency"; `payments-connect.test.ts` → "creates the account in the facility's country and currency", "refreshes every status column and registers the wallet domain once charges work" | Pass (automated, stripe, payments-connect). Redbud hosted onboarding: blocked at the password step. |
 | 11 | Fee calculation (rounding, override, fixed part, cap, subscription percent, proportional refund) | `fees.test.ts` (6 tests); `payments-engine.test.ts` → "uses the facility's fee override", "adds the fixed part of the fee", "never charges a fee larger than the payment, and a 0 override means no fee"; `booking-flow.test.ts` → "17: the 2% application fee is recorded on the booking and the payment"; `stripe.test.ts` → "omits a zero fee and fails loudly without a hosted URL" | Pass (automated, fees, payments-engine, booking-flow, stripe); Pass (browser, fake mode): $45 → Tymo fee $0.90 |
 | 12 | Currency minor units, minimums, MRR | `packages/shared/src/money.test.ts` (9 tests); `payments-engine.test.ts` → "charges in the facility's currency"; staff `payments/model.test.ts` → "respects zero-decimal currencies"; staff `memberships/model.test.ts` → "enforces Stripe's minimum and interval limits" | Pass (automated, money, payments-engine, staff models) |
 | 13 | Webhook signature rejection (wrong secret, changed body, stale timestamp, missing header, no secret, oversize body) | `webhook.test.ts` → `verifyStripeWebhook` tests (8), including "rejects stale timestamps (replay) outside the five-minute tolerance", "accepts any of several secrets…", "never echoes the secret, the header or the body in its errors"; `route.test.ts` → "accepts the second of two configured secrets", "rejects a bad signature with a generic 400 and logs the reason server-side only", "rejects a missing signature header", "answers 503 when no signing secret is configured", both 413 tests | Pass (automated, webhook, route.test) |
@@ -74,8 +74,8 @@ Paths below are shortened after first use: `booking-flow`, `isolation`,
 | 18 | Cross-facility isolation | `isolation.test.ts` → "RLS hides B's rows inside withTenant(A), even with raw SQL and no tenant filter", "A's staff get not-found for B's booking ids and tokens", "missing tenant context returns no rows for the app role"; `finance.test.ts` → "never shows or refunds another facility's payment", "lists only this facility's payouts and disputes"; `ledger.test.ts` → "ignores payments that aren't Tymo's, other facilities' metadata and unknown accounts", "upserts payouts and keeps other facilities' payouts apart"; `memberships.test.ts` → "another facility's staff can't see or change a membership"; `membership-sync.test.ts` → "ignores a subscription whose metadata points at another facility's membership", "a checkout session can't take over another membership", "never links another facility's payment" | Pass (automated, isolation, finance, ledger, memberships, membership-sync, payments-rls). `payments-rls.test.ts` → "raw SQL inside withTenant(A) returns only A's rows in every payment table", "refuses writes into B from A's transaction and changes nothing on update" |
 | 19 | Incorrect amounts (customer can't set a price; refund above remaining refused) | `booking-flow.test.ts` → "staff can only refund in full; the owner can refund part"; `finance.test.ts` → "validates the amount and what can be refunded here"; `memberships.test.ts` → "validates plan input"; staff `payments/model.test.ts` → `parseRefundAmount` tests | Pass (automated, booking-flow, finance, memberships, staff model) |
 | 20 | Concurrent requests (double booking, double approve, double send, double refund) | `booking-flow.test.ts` → "4: two holds on one unit: one proceeds, the other is told the slot was taken", "4: the database itself rejects overlapping occupancy (SQLSTATE 23P01)", "submit is idempotent per checkout token", "6: approving twice captures once, for the exact amount"; `payments-engine.test.ts` → "two Send request taps on one checkout make one booking and one ledger row"; `finance.test.ts` → "two refunds at once: one goes through" | Pass (automated, booking-flow, payments-engine, finance) |
-| 21 | Payout sync | `ledger.test.ts` → "upserts payouts and keeps other facilities' payouts apart"; `payments-reconcile.test.ts` → "adds missing payments, fixes mismatched ones, ignores non-Tymo sales, and is idempotent"; `stripe.test.ts` → "lists payouts on the connected account"; `stripe-events.test.ts` → "payout.* -> payout" | Pass (automated, ledger, payments-reconcile, stripe, stripe-events); Pass (browser, fake mode): seeded payouts shown. Real payouts: Not run — needs Stripe test keys |
-| 22 | Disputes recorded | `ledger.test.ts` → "records a dispute, its status changes, and ignores stale snapshots"; `stripe-events.test.ts` → "charge.dispute.* -> dispute"; `stripe.test.ts` → "reads the refunded application fee from the platform and the dispute status" | Pass (automated, ledger, stripe-events, stripe). Real dispute (card `…0259`): Not run — needs Stripe test keys |
+| 21 | Payout sync | `ledger.test.ts` → "upserts payouts and keeps other facilities' payouts apart"; `payments-reconcile.test.ts` → "adds missing payments, fixes mismatched ones, ignores non-Tymo sales, and is idempotent"; `stripe.test.ts` → "lists payouts on the connected account"; `stripe-events.test.ts` → "payout.* -> payout" | Pass (automated, ledger, payments-reconcile, stripe, stripe-events); Pass (browser, fake mode): seeded payouts shown. Listing sandbox payouts passed in the smoke run. Redbud payouts are blocked. |
+| 22 | Disputes recorded | `ledger.test.ts` → "records a dispute, its status changes, and ignores stale snapshots"; `stripe-events.test.ts` → "charge.dispute.* -> dispute"; `stripe.test.ts` → "reads the refunded application fee from the platform and the dispute status" | Pass (automated, ledger, stripe-events, stripe). Sandbox dispute (card `…0259`): blocked pending Redbud onboarding. |
 | 23 | Expiry and abandoned checkout release holds | `booking-flow.test.ts` → tests 5, 7, 8, 10, 11; `payments-engine.test.ts` → "sweep expiry: released", "abandoned checkouts never enter the ledger"; `memberships.test.ts` → "sweep expires checkouts left pending for over 24 hours"; `membership-sync.test.ts` → "an expired checkout expires a pending membership" | Pass (automated, booking-flow, payments-engine, memberships, membership-sync) |
 | 24 | Live keys refused without opt-in | `stripe-client.test.ts` → "Stripe key guard" (4 tests), "removes keys and webhook secrets from log text" | Pass (automated, stripe-client) |
 | 25 | Fake payments refused in production unless on purpose | `packages/shared/src/env.test.ts` → "fails closed in production when payments are simply missing", "allows production fake payments only on purpose", "does not block a Stripe-configured production service", "allows fake payments outside production" | Pass (automated, env) |
@@ -86,22 +86,38 @@ Paths below are shortened after first use: `booking-flow`, `isolation`,
 | 30 | CSV export: escaping, formula guard, audit log | `finance.test.ts` → "escapes cells and guards against spreadsheet formulas", "exports every filtered row with local times and decimal amounts", "writes every export to the financial audit log" | Pass (automated, finance); Pass (browser, fake mode): staff get 403 |
 | 31 | Provider errors stay server-side | `payments-engine.test.ts` → "shows customers friendly copy, never the provider's message"; `memberships.test.ts` → "a provider error gives a friendly message and closes the unopened membership"; `card-errors.test.ts` → "never echoes a bank's raw decline text", "always says no money moved" | Pass (automated, payments-engine, memberships, card-errors) |
 | 32 | Recurring-charge consent required at join | `apps/company-web/src/components/memberships/memberships-ui.test.ts` → "requires the consent box and says why", "states the amount, the interval, automatic renewal and how to cancel" | Pass (automated, memberships-ui); Pass (browser, fake mode) |
-| 33 | Apple Pay / Google Pay domain registration | `payments-connect.test.ts` → "only registers real public domains for wallets", "never lets wallet registration break onboarding", "skips wallet registration for a local company website"; `stripe.test.ts` → `registerWalletDomain` tests (5) | Pass (automated, payments-connect, stripe). Wallets on a real device: Not run — needs Stripe test keys and a staging domain |
-| 34 | Billing Portal configuration | `stripe.test.ts` → "creates a configuration on the connected account: card updates, invoices, cancel at period end, no plan switching", "reuses an active configuration and replaces an inactive or missing one"; `memberships.test.ts` → "Stripe mode: the billing portal uses the facility's stored configuration", "billing portal: demo link in fake mode, refused before checkout finishes" | Pass (automated, stripe, memberships). Real portal: Not run — needs Stripe test keys |
+| 33 | Apple Pay / Google Pay domain registration | `payments-connect.test.ts` → "only registers real public domains for wallets", "never lets wallet registration break onboarding", "skips wallet registration for a local company website"; `stripe.test.ts` → `registerWalletDomain` tests (5) | Pass (automated, payments-connect, stripe). Wallets on a real device: not run on staging. |
+| 34 | Billing Portal configuration | `stripe.test.ts` → "creates a configuration on the connected account: card updates, invoices, cancel at period end, no plan switching", "reuses an active configuration and replaces an inactive or missing one"; `memberships.test.ts` → "Stripe mode: the billing portal uses the facility's stored configuration", "billing portal: demo link in fake mode, refused before checkout finishes" | Pass (automated, stripe, memberships). Sandbox Portal configuration and session passed. Redbud's browser flow is pending. |
 | 35 | Fake checkout unavailable in Stripe mode | `memberships.test.ts` → "refuses checkout when the facility can't take payments in Stripe mode" (also checks `getFakeCheckout` returns nothing in Stripe mode) | Pass (automated, memberships) |
-| 36 | Stripe object mapping (fees and net, cross-currency settlement, invoice → subscription link, subscription period on items) | `stripe-map.test.ts` | Pass (automated, stripe-map). Against the real API: Not run — needs Stripe test keys (smoke script) |
+| 36 | Stripe object mapping (fees and net, cross-currency settlement, invoice → subscription link, subscription period on items) | `stripe-map.test.ts` | Pass (automated, stripe-map). Sandbox smoke verified fees, net and invoice links on a connected account. |
 | 37 | Webhook event list matches the adapter | `stripe-events.test.ts` → "only subscribes to events the adapter maps, each once" | Pass (automated, stripe-events) |
 | 38 | Demo seed (plans, members across statuses, payments, payouts) | `memberships.test.ts` → "the full demo seed includes members and can run twice", "seeds plans, members across statuses and their ledger rows; demo actions work on them"; `payments-seed.test.ts` | Pass (automated, memberships, payments-seed) |
 | 39 | Staff screen models (labels, tones, filters, refund parsing) | `apps/company-services/src/components/staff/payments/model.test.ts`, `apps/company-services/src/components/staff/memberships/model.test.ts` | Pass (automated, staff models) |
 | 40 | Join page at 375 px has no horizontal scroll | (manual) | Pass (browser, fake mode) |
 | 41 | `SESSION_SECRET` required in production for checkout cookies | `packages/shared/src/env.test.ts` → "is required in production so checkout cookies can't use the public fallback", "falls back in development" | Pass (automated, env) |
-| 42 | Smoke script against the sandbox | `npm run stripe:smoke` | Not run — needs Stripe test keys |
-| 43 | Test clocks on a connected account | Smoke script test-clock steps, or part B step B12 | Not run — needs Stripe test keys |
-| 44 | Real webhook deliveries from Stripe (signature, retries, Dashboard refund) | Part B steps B2, B9, B16 | Not run — needs Stripe test keys |
+| 42 | Smoke script against the sandbox | `npm run stripe:smoke` | 21 passed, 4 failed, 1 skipped |
+| 43 | Test clocks on a connected account | Smoke script test-clock steps, or part B step B12 | Clock and initial subscription passed. Renewal checks failed. |
+| 44 | Real webhook deliveries from Stripe (signature, retries, Dashboard refund) | Part B steps B2, B9, B16 | Signed deliveries verified. Redbud refund and full session delivery review are pending. |
 
 ## Stripe smoke script (test mode only)
 
-**Not run yet.** No Stripe test keys were available when this was written.
+**2026-11-30 staging run:** 21 passed, 4 failed, 1 skipped. The script
+ran inside Railway on an existing charge-enabled sandbox connected
+account. The initial billing invoice, booking hold, capture, partial
+refund, fee calculation, decline, 3-D Secure requirement, and Billing
+Portal session passed. The optional wallet check was skipped.
+
+| Failed check | Observed result |
+| --- | --- |
+| Paid renewal | The renewal invoice was still draft after advancing the clock. |
+| Failed renewal | The subscription was canceled when the check expected past due. |
+| Cancel at period end, then undo | Stripe rejected the update to the already-canceled subscription. |
+| Deactivate the smoke Billing Portal configuration | Stripe rejected the cleanup because the configuration was the account's default. |
+
+Stripe Workbench showed delivery errors at an older enabled sandbox
+endpoint that subscribes to `invoice.created`. That is a possible factor
+in the draft renewal invoice. The run did not isolate the cause.
+[Stripe invoice finalization](https://docs.stripe.com/invoicing/integration/workflow-transitions#finalized)
 
 `npm run stripe:smoke` runs `packages/platform/scripts/stripe-smoke.ts`
 against **Stripe test mode**. It makes real Stripe calls through the
@@ -110,24 +126,23 @@ the shapes Tymo's mappers expect. It is manual and opt-in; CI never runs
 it.
 
 1. Onboard a test connected account (charges enabled) in the sandbox.
-2. In your own shell (never commit these):
+2. In the staging `tymo-services` container via `railway ssh`:
 
    ```bash
-   STRIPE_SECRET_KEY=sk_test_... STRIPE_SMOKE_ACCOUNT=acct_... npm run stripe:smoke
+   cd /app
+   STRIPE_SMOKE_ACCOUNT=acct_... npm run stripe:smoke
    # optional: STRIPE_SMOKE_WALLET_DOMAIN=book.example.com also registers a wallet domain
    ```
 
 3. It prints a PASS / FAIL / SKIP table and exits 1 on any FAIL.
-4. It refuses anything but `sk_test_` / `rk_test_` keys, so it can't move
-   real money. It cancels, archives or deletes what it creates at the end
-   (it uses a test clock, which takes its customer and subscription with
-   it). A PASS on the test-clock steps would also answer the open question
-   of whether test clocks work on connected accounts.
+4. It accepts only Stripe test keys. It attempts to cancel, archive or
+   delete its test objects at the end. Deleting the clock also removes
+   its customer and subscription.
 
 ## Stripe CLI recipes
 
-Run the apps locally with test keys (`PAYMENTS_MODE=stripe`,
-`STRIPE_SECRET_KEY=sk_test_...` in each app's `.env.local`).
+Run the apps locally with test keys (`PAYMENTS_MODE=stripe` and a test
+`STRIPE_SECRET_KEY` in `apps/tymo-services/.env.local`).
 
 ```bash
 # 1. Forward connected-account events to local tymo-services.
@@ -193,10 +208,13 @@ by hand yet; most are covered by automated tests (see the inventory).
 
 ### B. Stripe test-mode walkthrough on staging
 
-**Not run yet.** It needs Stripe test keys and a staging deployment.
-Needs a staging deployment with **test** keys, a public tymo-services URL
-and the webhook endpoint from [STRIPE_SETUP.md](STRIPE_SETUP.md). Never
-use the public demo or production for this.
+Run on a staging deployment with **test** keys, a public tymo-services
+URL and the webhook endpoint from [STRIPE_SETUP.md](STRIPE_SETUP.md).
+The 2026-11-30 session reached Stripe's hosted test onboarding. The
+seeded payout record initially showed Connected and hid the button, so
+the signed-in owner opened `/api/stripe/connect/start` directly. The route
+created the test account linked to Redbud. Stripe requested a password,
+and charges and payouts were still disabled at the end of the session.
 
 | # | Action | Expected result | Where to check |
 | --- | --- | --- | --- |
@@ -211,12 +229,34 @@ use the public demo or production for this.
 | B9 | Refund a payment **in Stripe's Dashboard** directly | Tymo transaction shows the refund within a minute (webhook), with no Tymo staff member named | Transaction detail |
 | B10 | Member joins with `4242…` on Stripe Checkout | Member page goes from "Confirming payment" to **Active**; subscription has `application_fee_percent` | Member page; Stripe → Subscriptions |
 | B11 | Member opens **Manage billing** | Stripe Billing Portal opens with the facility's name; can update card, see invoices, cancel at period end | Portal; staff member detail shows "Cancels <date>" |
-| B12 | Renewal with a test clock (engineer drives): in the facility's account create a test clock, a customer on it and a subscription on a Tymo plan price whose metadata names an existing Tymo membership (`tenant_id`, `membership_id`, `plan_id`); advance one period | Renewal invoice paid; Tymo records the payment and the new period end. Without that metadata Tymo correctly ignores it | Stripe → Billing → Test clocks; Tymo member detail. Test clocks on connected accounts are **not confirmed** in Stripe's docs: check in the sandbox first (or run the smoke script). Checkout-created members can't be moved onto a test clock |
+| B12 | Renewal with a test clock (engineer drives): in the facility's account create a test clock, a customer on it and a subscription on a Tymo plan price whose metadata names an existing Tymo membership (`tenant_id`, `membership_id`, `plan_id`); advance one period | Renewal invoice paid; Tymo records the payment and the new period end. Without that metadata Tymo correctly ignores it | Stripe → Billing → Test clocks; Tymo member detail. The Stripe smoke run created a connected-account test clock and initial invoice. Renewal is still unverified. Checkout-created members can't be moved onto a test clock |
 | B13 | Failed renewal: in the Stripe Dashboard, give the B12 test-clock customer the `4000 0000 0000 0341` card as default, then advance the clock to the next renewal | Renewal fails; status **Payment failed**; Smart Retries scheduled; member page asks for a new card | Member page; staff list; Stripe invoice |
 | B14 | Pay a booking with `4000 0000 0000 0259` and approve | A dispute opens shortly after capture; the dashboard shows it under Disputes with the evidence due date; Tymo fee not returned | Stripe → Disputes; `/staff/payments` |
 | B15 | Owner taps **Sync with Stripe** | Confirmation; no differences reported (or differences in plain words) | `/staff/payments` |
 | B16 | Check all webhook deliveries for the session | Every delivery 200; no 400/500. Any 500 retried and then 200 | Stripe → Webhooks → endpoint → deliveries |
 | B17 | Payouts | Test payouts appear with status and arrival date after `payout.*` events or Sync | `/staff/payments/payouts`; Stripe → Balances → Payouts |
+
+#### Staging results, 2026-11-30
+
+| Step | Result |
+| --- | --- |
+| B1 | Blocked at Stripe's password step. The Redbud test account exists and still needs onboarding. |
+| B2 | Pass. Staging processed two signed `account.updated` events for Redbud. |
+| B3 | Blocked. The booking and field availability pages loaded. Redbud card checkout awaits onboarding. |
+| B4 | Blocked. Requires an authorized test booking from B3. |
+| B5 | Blocked. Requires Redbud card checkout. |
+| B6 | Blocked. Requires Redbud card checkout and the browser authentication dialog. |
+| B7 | Blocked. Requires an authorized test booking to decline. |
+| B8 | Blocked. Requires an approved and captured test booking. |
+| B9 | Blocked. Requires a captured Redbud test payment to refund in Stripe. |
+| B10 | Blocked. Requires Redbud's connected account to accept membership payments. |
+| B11 | Blocked. Requires an active Redbud test membership. |
+| B12 | Blocked. Requires a Redbud plan price and membership for the test-clock fixture. |
+| B13 | Blocked. Requires the B12 clock and subscription. |
+| B14 | Blocked. Requires Redbud checkout and staff approval. |
+| B15 | Pass. The owner's sync reported zero items checked and everything matched. |
+| B16 | Partial. Workbench showed HTTP 200 for the reviewed deliveries to the new endpoint. The full walkthrough had yet to generate its events. |
+| B17 | Blocked. Stripe payouts were disabled on Redbud's test account. |
 
 After the session: note any failed step with the time and the Stripe
 event id, and file it. Don't paste keys, secrets or customer details into

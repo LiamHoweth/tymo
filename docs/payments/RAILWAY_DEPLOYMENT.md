@@ -6,11 +6,10 @@ never be done without explicit authorization. General Railway setup
 (build commands, Railpack, readiness paths, service names) is in
 [docs/DEPLOY.md](../DEPLOY.md).
 
-> **Status (2026-11-30).** Updated for the company API (branch
-> `tymo-backend-api`): Stripe keys and payment settings live only on the
-> Tymo project's `tymo-services`. **No deployment with Stripe test keys
-> has been made yet**, so the staging and production steps below are
-> instructions, not a record of something already done.
+> **Status (2026-11-30).** Staging `tymo-services` deployed successfully
+> from `tymo-backend-api` with Stripe test mode and the Connect webhook.
+> Live payments are off. See [PAYMENT_TESTING.md](PAYMENT_TESTING.md) for
+> the staged rollout checks and Redbud onboarding status.
 
 ## Three environments
 
@@ -53,15 +52,13 @@ production's database or production at staging's Stripe sandbox.
 
 The cutover in [DEPLOY.md](../DEPLOY.md) is done in staging and production (2026-12-01).
 
-Staging `tymo-services` runs `TYMO_FEE_BPS=200` and `PAYMENTS_MODE=fake`
-**until the Stripe test keys are added**. To switch staging to Stripe
-test mode, set on staging `tymo-services` only: `STRIPE_SECRET_KEY`,
-`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (inlined at build time, so the
-deploy must rebuild), `STRIPE_WEBHOOK_SECRET` and `PAYMENTS_MODE=stripe`.
-Paste each secret with `railway variable set <NAME> --stdin`. Then connect
-payouts from the staff app's Settings before taking any payment: the
-seeded demo facility carries a placeholder `acct_fake_` id that
-onboarding replaces with a real test account.
+Staging `tymo-services` runs with `TYMO_FEE_BPS=200` and
+`PAYMENTS_MODE=stripe`. Its test credentials use `STRIPE_SECRET_KEY`,
+`NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` and `STRIPE_WEBHOOK_SECRET`. Set
+credentials with `railway variable set <NAME> --stdin` on that service.
+Deploy the latest commit after changing variables so the build inlines
+the publishable key. Complete payout onboarding from staff Settings
+before taking test payments.
 
 ## Variables by service
 
