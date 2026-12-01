@@ -130,7 +130,7 @@ Tymo needs one endpoint that receives **events on connected accounts**.
 3. **API version:** `2026-11-18.endive` (the version the code is pinned
    to). Tymo re-reads each object from Stripe, so a mismatch isn't fatal,
    but keep them equal.
-4. **URL:** `https://<staging tymo-services domain>/api/stripe/webhook`,
+4. **URL:** `https://tymo-services-staging-da23e342.up.railway.app/api/stripe/webhook`,
    the public domain of `tymo-services` in the Tymo project's staging
    environment; see [RAILWAY_DEPLOYMENT.md](RAILWAY_DEPLOYMENT.md).
 5. **Events:** select the list below.
@@ -144,7 +144,7 @@ the signing secret, straight into Railway. It refuses live keys.
 
 ```bash
 railway ssh -p Tymo -s tymo-services -e staging -- \
-  "cd /app && npm run -s stripe:webhook -- https://<staging tymo-services domain>/api/stripe/webhook" \
+  "cd /app && npm run -s stripe:webhook -- https://tymo-services-staging-da23e342.up.railway.app/api/stripe/webhook" \
   | railway variable set STRIPE_WEBHOOK_SECRET --stdin -p Tymo -s tymo-services -e staging
 ```
 

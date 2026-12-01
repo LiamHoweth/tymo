@@ -25,12 +25,25 @@ app always talks to the `tymo-services` of the same environment name.
 | --- | --- | --- |
 | `tymo` (`apps/tymo-web`) and its `Postgres` (leads) | Tymo | Tymo (unchanged; lead data never mixes with booking data) |
 | `tymo-services` (`apps/tymo-services`) | Advance Soccer Complex | Tymo |
-| Booking Postgres | Advance Soccer Complex (`Postgres`) | Tymo (`booking-db`, private, no public TCP proxy) |
+| Booking Postgres | Advance Soccer Complex (`Postgres`) | Tymo (`booking-db-production`, `booking-db-staging`; private, no public TCP proxy) |
 | `advance-web` (`apps/company-web`) | Advance Soccer Complex, with `DATABASE_URL` | Advance Soccer Complex, company API only |
 | `redbud-staff` (`apps/company-services`, demo staff app) | Advance Soccer Complex, with `DATABASE_URL` | Advance Soccer Complex, company API only |
 | Old `tymo-services` and `Postgres` in Advance Soccer Complex | Live | Stopped (not deleted) and kept recoverable until the founder retires them |
 
-<!-- VERIFY: fill in what is actually deployed per environment: cutover done (yes/no), date, deployed commit on tymo-services, advance-web and redbud-staff, and the public tymo-services domains. -->
+**Status (2026-12-01, cutover done in both environments).** Everything
+below deploys from branch `tymo-backend-api` until it merges to `main`
+(per-environment deploy triggers; see "Railway notes").
+
+| Environment | Tymo `tymo-services` | Booking database | Company apps |
+| --- | --- | --- | --- |
+| production | `https://tymo-services-production-217cece1.up.railway.app`, cron on | `booking-db-production` (copied from the old production database, ids kept) | `advance-web` (`https://advance-soccer-complex-preview.up.railway.app`, preview) and `redbud-staff` (private, no public domain) on the company API |
+| staging | `https://tymo-services-staging-da23e342.up.railway.app`, cron on | `booking-db-staging` (copied from the old staging database) | `advance-web` (`https://advance-web-staging.up.railway.app`) and `redbud-staff` (`https://redbud-staff-staging.up.railway.app`) on the company API |
+
+The old Advance Soccer Complex `tymo-services` is stopped in both
+environments (no running deployment); its last good deployments were
+`ec1d5089` (production) and `00bf2943` (staging). The old `Postgres` in
+each environment is untouched and still running as the recovery copy.
+All booking data is synthetic demo data (Redbud and Cedar are fictional).
 
 | Railway service | Source root | Build | Start | Readiness |
 | --- | --- | --- | --- | --- |
@@ -70,7 +83,7 @@ have it.
 | --- | :---: | :---: | :---: | :---: | --- |
 | `PORT` | both | both | both | both | `8080`, also the public domain's target port |
 | `TYMO_LEADS_DATABASE_URL` | both | | | | `${{Postgres.DATABASE_URL}}` in the Tymo project |
-| `DATABASE_URL` | | both | | | `${{booking-db.DATABASE_URL}}`; the role must be able to `SET ROLE tymo_app` |
+| `DATABASE_URL` | | both | | | `${{booking-db-<env>.DATABASE_URL}}` (one database service per environment); the role must be able to `SET ROLE tymo_app` |
 | `SESSION_SECRET` | both | both | both | | Separate random value per service and environment. On `advance-web` it signs its own checkout cookie |
 | `CRON_SECRET` | | both | | | Protects `/api/cron/tick` |
 | `TYMO_INTERNAL_CRON` | | both | | | `1` on exactly one active `tymo-services` per environment (see the cutover) |
@@ -81,7 +94,7 @@ have it.
 | `TYMO_FEE_BPS` | | both | | | Production default is 0 when unset |
 | `TYMO_ALLOW_LIVE_PAYMENTS` | | | | | Unset everywhere for now |
 | `RESEND_API_KEY`, `EMAIL_FROM` | both | both | | | Booking and sign-in emails are sent from `tymo-services` |
-| `TYMO_REQUEST_COPY_TO` | | production | | | Inboxes copied on every new booking request. Moved here from the company website |
+| `TYMO_REQUEST_COPY_TO` | | production | | | Inboxes copied on every new booking request. Moved here from the company website, where it was set but empty, so it is unset for now |
 | `TYMO_QUOTE_NOTIFY_TO` | both | | | | Inboxes for new website requests |
 | `TYMO_API_CLIENTS` | | both | | | JSON list of company credentials (hashes only). Managed by `issue-company-key.mjs` |
 | `TYMO_API_URL` | | | both | both | Public `https://` URL of the Tymo project's `tymo-services` in the same environment |
@@ -145,7 +158,7 @@ Do staging first, then production. One environment at a time.
 
    ```bash
    railway ssh -p "Advance Soccer Complex" -s advance-web -e <env> -- \
-     node -e 'fetch("https://<tymo-services domain>/api/health").then(r=>r.text()).then(console.log)'
+     node -e 'fetch("https://<tymo-services domain of this environment>/api/health").then(r=>r.text()).then(console.log)'
    ```
 
    Expect `{"status":"ok"}`. A `POST /api/company/v1/public.getFacility`
@@ -154,20 +167,33 @@ Do staging first, then production. One environment at a time.
    `TYMO_INTERNAL_CRON` on the old `tymo-services` in Advance Soccer
    Complex and redeploy it, so no sweep writes during the copy.
 5. **Copy the data** with `packages/db/scripts/copy-tables.cjs`. It runs
-   inside a service that has `DATABASE_URL`, so the old service must run a
-   commit that includes the script. Ids and links are kept.
+   inside a service that has `DATABASE_URL`. The script doesn't need to be
+   deployed: write it into the container's `/tmp` over `railway ssh`
+   (base64), then run it with `NODE_PATH=/app/node_modules`. Ids and links
+   are kept.
 
    ```bash
-   # Old database (Advance Soccer Complex). Keep this file outside the repo: it is the backup.
-   railway ssh -p "Advance Soccer Complex" -s tymo-services -e <env> -- \
-     node packages/db/scripts/copy-tables.cjs export > <backup dir>/booking-<env>.b64
-   # New database (Tymo), migrated and unseeded.
-   railway ssh -p Tymo -s tymo-services -e <env> -- \
-     node packages/db/scripts/copy-tables.cjs import < <backup dir>/booking-<env>.b64
+   B=$(base64 -w0 packages/db/scripts/copy-tables.cjs)
+   # Old database (Advance Soccer Complex). Keep the dump outside the repo: it is the backup.
+   railway ssh -p <ASC project id> -s tymo-services -e <env> -- \
+     sh -c "echo $B | base64 -d > /tmp/copy.cjs && NODE_PATH=/app/node_modules node /tmp/copy.cjs export" \
+     </dev/null 2>/dev/null | tr -d '\r\n' > <backup dir>/booking-<env>.b64
+   # New database (Tymo), migrated and unseeded. railway ssh doesn't pass
+   # stdin, and one long argument fails on Windows, so upload in chunks:
+   railway ssh -p <Tymo project id> -s tymo-services -e <env> -- sh -c "echo $B | base64 -d > /tmp/copy.cjs && : > /tmp/dump.b64"
+   for c in $(fold -w 6000 <backup dir>/booking-<env>.b64); do
+     railway ssh -p <Tymo project id> -s tymo-services -e <env> -- sh -c "printf %s $c >> /tmp/dump.b64" </dev/null
+   done
+   railway ssh -p <Tymo project id> -s tymo-services -e <env> -- \
+     sh -c "NODE_PATH=/app/node_modules node /tmp/copy.cjs import < /tmp/dump.b64"
    ```
 
-   `import` prints per-table counts and exits 2 if any differ. Compare with
-   `copy-tables.cjs counts` on both sides.
+   `import` prints per-table counts and exits 2 if any differ. After the
+   switch, run `copy-tables.cjs counts` on the old database: if it still
+   equals the export, nothing was written there during the window. Also
+   check foreign keys (no orphan rows, since import loads with
+   `session_replication_role = replica`), row-level security and the
+   `tymo_app` role on the new database.
 6. **Scheduler.** Set `TYMO_INTERNAL_CRON=1` on the new `tymo-services`
    and redeploy. Exactly one scheduler per environment is active from now
    on.
@@ -198,9 +224,11 @@ Do staging first, then production. One environment at a time.
 
 ## Rollback
 
-1. On each company app, restore `DATABASE_URL` (and the variables removed
-   in step 7) and redeploy its **previous** deployment, from before the
-   company API.
+1. On each company app, set its deploy trigger back to
+   `codex/tymo-foundation` (`deploymentTriggerUpdate`), restore
+   `DATABASE_URL` as `${{Postgres.DATABASE_URL}}` (and `PAYMENTS_MODE=fake`,
+   `TYMO_FEE_BPS=200`), and redeploy its **previous** deployment, from
+   before the company API.
 2. Restart the old `tymo-services` in Advance Soccer Complex and set
    `TYMO_INTERNAL_CRON=1` on it again.
 3. Unset `TYMO_INTERNAL_CRON` on the new `tymo-services` and redeploy it.
@@ -208,6 +236,23 @@ Do staging first, then production. One environment at a time.
    it, take a fresh export of the old database first (backup), then export
    from the new `tymo-services` and run `copy-tables.cjs import --replace`
    in the old one. `--replace` wipes the target's tables first.
+
+## Railway notes
+
+- `railway environment edit --service-config …` can report success and
+  change nothing. Use `railway api` (GraphQL) instead:
+  `serviceInstanceUpdate` (start command, health check),
+  `deploymentTriggerUpdate` (the branch one environment deploys),
+  `serviceInstanceDeploy` with `latestCommit: true` (deploy now),
+  `serviceDomainCreate` and `environmentPatchCommit` (give an existing
+  service an instance in another environment).
+- `railway redeploy` reuses the old deployment's settings; after changing
+  a start command or variables, deploy the latest commit instead.
+- `railway variable delete` stages the change; it takes effect on the
+  next deploy.
+- Never print environment values while checking a container (no
+  `echo $VAR`, no `${VAR:-…}`): print `present`/`absent` instead. If a
+  secret is ever printed, rotate it.
 
 ## Add the next company
 
@@ -328,7 +373,7 @@ chat and out of this repo.
    `railway variable set <NAME> --stdin`. Live keys are refused unless
    `TYMO_ALLOW_LIVE_PAYMENTS=1`; leave that unset.
 3. **Webhook:** an endpoint at
-   `https://<staging tymo-services domain>/api/stripe/webhook` listening to
+   `https://tymo-services-staging-da23e342.up.railway.app/api/stripe/webhook` listening to
    **events on connected accounts**, with every event in
    `STRIPE_WEBHOOK_EVENTS`. Create it in the Dashboard, or with
    `npm run stripe:webhook` inside the container

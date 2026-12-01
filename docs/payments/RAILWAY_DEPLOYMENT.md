@@ -21,7 +21,7 @@ never be done without explicit authorization. General Railway setup
 | Stripe keys | none (or your own `sk_test_` for the CLI) | `sk_test_`, `pk_test_` from the Tymo sandbox | `sk_live_`, `pk_live_` |
 | `TYMO_ALLOW_LIVE_PAYMENTS` | unset | **unset** | `1` |
 | Webhook secret | from `stripe listen` | the sandbox endpoint's `whsec_` | the **live** endpoint's own `whsec_` |
-| Database | embedded PGlite | the Tymo project's staging `booking-db` | the Tymo project's production `booking-db`, never shared |
+| Database | embedded PGlite | the Tymo project's `booking-db-staging` | the Tymo project's `booking-db-production`, never shared |
 | `TYMO_FEE_BPS` | unset (dev default 200) | `200` or the rate under test | set deliberately (production default is 0) |
 | Demo flags | n/a | `TYMO_DEMO` and `TYMO_SEED_DEMO` allowed | **never** set |
 
@@ -46,12 +46,12 @@ production's database or production at staging's Stripe sandbox.
 
 | Service | Project | What is special on staging |
 | --- | --- | --- |
-| `tymo-services` | Tymo | Public domain; webhook at `/api/stripe/webhook`; the only service with Stripe keys |
-| `booking-db` | Tymo | Private Postgres with its own data (copied from the earlier staging database) |
+| `tymo-services` | Tymo | https://tymo-services-staging-da23e342.up.railway.app; webhook at `/api/stripe/webhook`; the only service with Stripe keys |
+| `booking-db-staging` | Tymo | Private Postgres with its own data (copied from the earlier staging database, ids kept) |
 | `advance-web` (company web) | Advance Soccer Complex | https://advance-web-staging.up.railway.app. No `TYMO_PUBLIC_PREVIEW` (checkout on); `TYMO_DEMO=1` so `/` opens the Redbud demo; health check `/facility/redbud` |
 | `redbud-staff` (company services) | Advance Soccer Complex | https://redbud-staff-staging.up.railway.app. One-tap demo sign-in: anyone with the link can act as the fictional owner, so share it only with the team |
 
-<!-- VERIFY: staging tymo-services public domain in the Tymo project, and whether the cutover in docs/DEPLOY.md is done. -->
+The cutover in [DEPLOY.md](../DEPLOY.md) is done in staging and production (2026-12-01).
 
 Staging `tymo-services` runs `TYMO_FEE_BPS=200` and `PAYMENTS_MODE=fake`
 **until the Stripe test keys are added**. To switch staging to Stripe
@@ -72,7 +72,7 @@ and reach payments only through the company API.
 
 | Variable | tymo-services | company web | company services | Notes |
 | --- | :---: | :---: | :---: | --- |
-| `DATABASE_URL` | ✓ | | | `${{booking-db.DATABASE_URL}}`; role must be able to `SET ROLE tymo_app` |
+| `DATABASE_URL` | ✓ | | | `${{booking-db-<env>.DATABASE_URL}}`; role must be able to `SET ROLE tymo_app` |
 | `PAYMENTS_MODE` | ✓ | | | `stripe` or `fake`. Always set it: in production, an unset value with no Stripe key and no demo flag stops payments |
 | `STRIPE_SECRET_KEY` | ✓ | | | Secret; server only |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | ✓ | | | Inlined at **build** time; redeploy with a rebuild after changing it. Browsers get it, with the facility's connected account id, from `FacilityPublic.payments` through the company API |
@@ -137,8 +137,8 @@ new tables and turns on forced row-level security for every table with a
 | Environment | Stripe mode | Endpoint URL | Secret goes to |
 | --- | --- | --- | --- |
 | Local | Sandbox via CLI | `localhost:3002/api/stripe/webhook` (forwarded by `stripe listen`) | `apps/tymo-services/.env.local` |
-| Staging | Sandbox / test | `https://<staging tymo-services domain>/api/stripe/webhook` | staging tymo-services `STRIPE_WEBHOOK_SECRET` |
-| Production | Live | `https://<production tymo-services domain>/api/stripe/webhook` | production tymo-services `STRIPE_WEBHOOK_SECRET` |
+| Staging | Sandbox / test | `https://tymo-services-staging-da23e342.up.railway.app/api/stripe/webhook` | staging tymo-services `STRIPE_WEBHOOK_SECRET` |
+| Production | Live | `https://tymo-services-production-217cece1.up.railway.app/api/stripe/webhook` | production tymo-services `STRIPE_WEBHOOK_SECRET` |
 
 Each endpoint listens to **events on connected accounts** with the
 `STRIPE_WEBHOOK_EVENTS` list. Steps: [STRIPE_SETUP.md](STRIPE_SETUP.md#5-webhook-endpoint).
