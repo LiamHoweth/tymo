@@ -58,7 +58,7 @@ Paths below are shortened after first use: `booking-flow`, `isolation`,
 | 2 | Declined card keeps checkout open; retry works | `booking-flow.test.ts` → "9: a declined card keeps the checkout open and a retry works"; `stripe.test.ts` → "reports the decline message from last_payment_error"; `apps/company-web/src/components/booking/card-errors.test.ts` → "never echoes a bank's raw decline text"; `memberships.test.ts` → "a declined card keeps the membership unpaid with a message" | Pass (automated, booking-flow, stripe, card-errors, memberships); Pass (browser, fake mode) for the membership checkout |
 | 3 | Authentication required (3-D Secure) | `stripe.test.ts` → "maps every PaymentIntent status"; `memberships.test.ts` → "an authentication card needs action first, then completes when authenticated"; `card-errors.test.ts` → "explains a failed or abandoned 3-D Secure check" | Pass (automated, stripe, memberships, card-errors); Pass (browser, fake mode). Real 3-D Secure dialog: not run on staging. The smoke test confirmed the authentication requirement. |
 | 4 | Subscription creation (pending → active only from verified state) | `memberships.test.ts` → "creates a pending membership and a hosted checkout on the facility's account", "a good card makes an active membership with a period and a ledger row carrying Tymo's fee", "returning with a session that isn't complete stays Confirming payment", "returning from a completed checkout confirms it server-side before any webhook"; `stripe.test.ts` → "creates a subscription-mode session on the connected account with Tymo's percent fee" | Pass (automated, memberships, stripe); Pass (browser, fake mode) |
-| 5 | Subscription renewal paid | `memberships.test.ts` → "a paid renewal adds a ledger row and advances the period"; `membership-sync.test.ts` → "invoice before payment ends with one linked ledger row", "payment before invoice ends with one linked ledger row" | Pass (automated, memberships, membership-sync). Sandbox smoke renewal: failed with a draft invoice. |
+| 5 | Subscription renewal paid | `memberships.test.ts` → "a paid renewal adds a ledger row and advances the period"; `membership-sync.test.ts` → "invoice before payment ends with one linked ledger row", "payment before invoice ends with one linked ledger row" | Pass (automated, memberships, membership-sync). Sandbox smoke renewal passed on rerun. |
 | 6 | Failed renewal → past due, and recovery | `memberships.test.ts` → "a failed renewal makes the membership past due with the reason, and a paid retry recovers it", "the 0341 card pays now but its renewals fail"; `membership-sync.test.ts` → "a failed attempt records the reason in words; a paid invoice clears it; a late failure doesn't undo a payment" | Pass (automated, memberships, membership-sync); Pass (browser, fake mode) |
 | 7 | Cancellation: at period end, now, resume | `memberships.test.ts` → "owner cancels at period end and resumes; staff can't", "owner cancels now"; `stripe.test.ts` → `setCancelAtPeriodEnd` and `cancelSubscriptionNow` tests ("cancels immediately without proration"); `stripe-map.test.ts` → "treats a flexible-mode cancel_at as cancel at period end" | Pass (automated, memberships, stripe, stripe-map) |
 | 8 | Full refund | `booking-flow.test.ts` → "12: cancelling after approval refunds in full before the cutoff and refuses after"; `payments-engine.test.ts` → "customer cancel after approval: a refund row with no staff member, Tymo's fee returned"; `stripe.test.ts` → "refunds from the facility's balance and returns Tymo's fee in proportion" | Pass (automated, booking-flow, payments-engine, stripe) |
@@ -95,15 +95,28 @@ Paths below are shortened after first use: `booking-flow`, `isolation`,
 | 39 | Staff screen models (labels, tones, filters, refund parsing) | `apps/company-services/src/components/staff/payments/model.test.ts`, `apps/company-services/src/components/staff/memberships/model.test.ts` | Pass (automated, staff models) |
 | 40 | Join page at 375 px has no horizontal scroll | (manual) | Pass (browser, fake mode) |
 | 41 | `SESSION_SECRET` required in production for checkout cookies | `packages/shared/src/env.test.ts` → "is required in production so checkout cookies can't use the public fallback", "falls back in development" | Pass (automated, env) |
-| 42 | Smoke script against the sandbox | `npm run stripe:smoke` | 21 passed, 4 failed, 1 skipped |
-| 43 | Test clocks on a connected account | Smoke script test-clock steps, or part B step B12 | Clock and initial subscription passed. Renewal checks failed. |
+| 42 | Smoke script against the sandbox | `npm run stripe:smoke` | Latest run had 25 passes, zero failures and one optional skip. |
+| 43 | Test clocks on a connected account | Smoke script test-clock steps, or part B step B12 | Clock, initial subscription, paid renewal and failed renewal passed in the smoke rerun. |
 | 44 | Real webhook deliveries from Stripe (signature, retries, Dashboard refund) | Part B steps B2, B9, B16 | Signed deliveries verified. Redbud refund and full session delivery review are pending. |
 
 ## Stripe smoke script (test mode only)
 
-**2026-11-30 staging run:** 21 passed, 4 failed, 1 skipped. The script
-ran inside Railway on an existing charge-enabled sandbox connected
-account. The initial billing invoice, booking hold, capture, partial
+**Staging key and webhook check (2026-11-30).** Inside Railway, the
+secret key created a sandbox PaymentIntent and the publishable key
+retrieved it on the same connected account. The deployed server build
+contained the configured publishable key. The probe canceled the
+PaymentIntent without a charge, and staging processed its signed
+creation and cancellation events.
+
+**Latest staging smoke (2026-11-30).** After disabling the obsolete
+sandbox webhook, the rerun on the same connected account had
+**25 passes, 0 failures and 1 skip**. The paid and failed renewals,
+period-end cancellation, and Portal cleanup passed. The optional wallet
+domain check was skipped.
+
+**Initial staging smoke (2026-11-30).** 21 passed, 4 failed, 1 skipped.
+The script ran inside Railway on an existing charge-enabled sandbox
+connected account. The initial billing invoice, booking hold, capture, partial
 refund, fee calculation, decline, 3-D Secure requirement, and Billing
 Portal session passed. The optional wallet check was skipped.
 
@@ -114,9 +127,11 @@ Portal session passed. The optional wallet check was skipped.
 | Cancel at period end, then undo | Stripe rejected the update to the already-canceled subscription. |
 | Deactivate the smoke Billing Portal configuration | Stripe rejected the cleanup because the configuration was the account's default. |
 
-Stripe Workbench showed delivery errors at an older enabled sandbox
-endpoint that subscribes to `invoice.created`. That is a possible factor
-in the draft renewal invoice. The run did not isolate the cause.
+Stripe Workbench showed delivery errors at an older sandbox endpoint
+subscribed to `invoice.created`. Railway returned `Application not
+found` at that endpoint, so the obsolete sandbox endpoint was disabled.
+Stripe can delay draft invoice finalization when an endpoint subscribed
+to `invoice.created` fails to acknowledge it.
 [Stripe invoice finalization](https://docs.stripe.com/invoicing/integration/workflow-transitions#finalized)
 
 `npm run stripe:smoke` runs `packages/platform/scripts/stripe-smoke.ts`
@@ -229,7 +244,7 @@ and charges and payouts were still disabled at the end of the session.
 | B9 | Refund a payment **in Stripe's Dashboard** directly | Tymo transaction shows the refund within a minute (webhook), with no Tymo staff member named | Transaction detail |
 | B10 | Member joins with `4242…` on Stripe Checkout | Member page goes from "Confirming payment" to **Active**; subscription has `application_fee_percent` | Member page; Stripe → Subscriptions |
 | B11 | Member opens **Manage billing** | Stripe Billing Portal opens with the facility's name; can update card, see invoices, cancel at period end | Portal; staff member detail shows "Cancels <date>" |
-| B12 | Renewal with a test clock (engineer drives): in the facility's account create a test clock, a customer on it and a subscription on a Tymo plan price whose metadata names an existing Tymo membership (`tenant_id`, `membership_id`, `plan_id`); advance one period | Renewal invoice paid; Tymo records the payment and the new period end. Without that metadata Tymo correctly ignores it | Stripe → Billing → Test clocks; Tymo member detail. The Stripe smoke run created a connected-account test clock and initial invoice. Renewal is still unverified. Checkout-created members can't be moved onto a test clock |
+| B12 | Renewal with a test clock (engineer drives): in the facility's account create a test clock, a customer on it and a subscription on a Tymo plan price whose metadata names an existing Tymo membership (`tenant_id`, `membership_id`, `plan_id`); advance one period | Renewal invoice paid; Tymo records the payment and the new period end. Without that metadata Tymo correctly ignores it | Stripe → Billing → Test clocks; Tymo member detail. The Stripe smoke rerun verified connected-account renewals. Checkout-created members can't be moved onto a test clock |
 | B13 | Failed renewal: in the Stripe Dashboard, give the B12 test-clock customer the `4000 0000 0000 0341` card as default, then advance the clock to the next renewal | Renewal fails; status **Payment failed**; Smart Retries scheduled; member page asks for a new card | Member page; staff list; Stripe invoice |
 | B14 | Pay a booking with `4000 0000 0000 0259` and approve | A dispute opens shortly after capture; the dashboard shows it under Disputes with the evidence due date; Tymo fee not returned | Stripe → Disputes; `/staff/payments` |
 | B15 | Owner taps **Sync with Stripe** | Confirmation; no differences reported (or differences in plain words) | `/staff/payments` |

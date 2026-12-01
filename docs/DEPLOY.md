@@ -88,7 +88,7 @@ have it.
 | `CRON_SECRET` | | both | | | Protects `/api/cron/tick` |
 | `TYMO_INTERNAL_CRON` | | both | | | `1` on exactly one active `tymo-services` per environment (see the cutover) |
 | `TYMO_ADMIN_USER`, `TYMO_ADMIN_PASSWORD` | both | both | | | Admin console sign-in at `/admin` |
-| `PAYMENTS_MODE` | | both | | | `fake` in production (the proposal), `stripe` on staging once test keys are in. The fake-payments guard runs here, so a demo flag on a company app no longer allows fake payments |
+| `PAYMENTS_MODE` | | both | | | `fake` in production (the proposal), `stripe` on staging with sandbox keys. The fake-payments guard runs on `tymo-services` |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | | staging | | | Test mode only, until [PRODUCTION_READINESS.md](payments/PRODUCTION_READINESS.md) is done |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | | staging | | | Inlined at **build** time; reaches browsers through `FacilityPublic.payments` from the API. Redeploy with a rebuild after changing it |
 | `TYMO_FEE_BPS` | | both | | | Production default is 0 when unset |
@@ -275,6 +275,18 @@ Do staging first, then production. One environment at a time.
 6. Redeploy `tymo-services`, then the two apps. Verify with the checks
    above: sign-in link arrives, booking pages load, and a credential for
    one company gets 403 on another company's slug.
+7. On staging, the new facility's owner connects a sandbox account from
+   staff **Settings → Connect payouts**. The shared staging backend
+   already has the Stripe keys and Connect webhook. The company apps use
+   their company API credentials. Verify that a test-card booking
+   authorizes, staff approval captures it, and Stripe Workbench shows
+   successful deliveries to the staging endpoint. See
+   [Stripe setup](payments/STRIPE_SETUP.md#6-connect-a-test-facility) and
+   [payment testing](payments/PAYMENT_TESTING.md).
+
+For a separate backend stack, provision its own database, Stripe sandbox
+credentials, and Connect endpoint for its staging domain. Follow
+[Switching on Stripe test mode](#switching-on-stripe-test-mode).
 
 ## Review website requests
 
@@ -364,6 +376,9 @@ Stripe test mode lives on the Tymo project's **staging** `tymo-services`
 only. The production proposal stays `PAYMENTS_MODE=fake`. Keys stay out of
 chat and out of this repo.
 
+The shared staging backend already has test mode configured. Use this
+sequence when setting up a fresh backend or replacing its sandbox.
+
 1. **Stripe sandbox:** open Connect and finish the platform setup
    (facility pays Stripe fees, Stripe carries losses, full Dashboard,
    branding).
@@ -371,26 +386,28 @@ chat and out of this repo.
    `STRIPE_SECRET_KEY` and `pk_test_...` into
    `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` on staging `tymo-services` with
    `railway variable set <NAME> --stdin`. Live keys are refused unless
-   `TYMO_ALLOW_LIVE_PAYMENTS=1`; leave that unset.
+   `TYMO_ALLOW_LIVE_PAYMENTS=1`. Leave that unset. Deploy the latest
+   commit and wait for `/api/health` before running the webhook script.
 3. **Webhook:** an endpoint at
-   `https://tymo-services-staging-da23e342.up.railway.app/api/stripe/webhook` listening to
+   `/api/stripe/webhook` on the backend's staging domain, listening to
    **events on connected accounts**, with every event in
    `STRIPE_WEBHOOK_EVENTS`. Create it in the Dashboard, or with
    `npm run stripe:webhook` inside the container
    ([STRIPE_SETUP.md](payments/STRIPE_SETUP.md#5-webhook-endpoint)). Its
    signing secret goes into `STRIPE_WEBHOOK_SECRET` on the same service.
 4. **Variables:** on staging `tymo-services` set `PAYMENTS_MODE=stripe` and
-   `TYMO_FEE_BPS=200`, then redeploy with a rebuild (the publishable key is
-   build time). The company apps need nothing for Stripe.
-5. **Connect a facility:** sign in to `redbud-staff` (staging) as the
-   owner, open Settings, tap **Connect payouts** and finish Stripe's test
-   onboarding. The return link comes from the `redbud-staff-staging`
-   client entry's URL.
-6. **Try it:** book with `4242 4242 4242 4242` on `advance-web` staging,
-   approve it as staff, and find the payment and Tymo's application fee in
-   Stripe's test dashboard and on the owner's **Payments** page. Then run
-   `npm run stripe:smoke` inside the container and part B of
-   [PAYMENT_TESTING.md](payments/PAYMENT_TESTING.md).
+   `TYMO_FEE_BPS=200`, then deploy with `serviceInstanceDeploy` and
+   `latestCommit: true` as described in [Railway notes](#railway-notes).
+   The build inlines the publishable key.
+5. Run `npm run stripe:smoke` inside the staging
+   container against an existing charge-enabled sandbox account. Check
+   the staging webhook's delivery status in Stripe Workbench. After a
+   domain cutover, check for retired sandbox endpoints that still receive
+   events, especially `invoice.created`. Disable an obsolete destination
+   after confirming its hostname is unrouted and the active endpoint is
+   healthy.
+6. Complete step 7 in [Add the next company](#add-the-next-company)
+   for the facility being tested.
 
 ## Email
 
