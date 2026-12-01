@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, desc, eq, gt, inArray, lte, sql, type SQL } from "drizzle-orm";
-import { env } from "@tymo/shared/env";
+import { companyUrls } from "@tymo/shared/company-clients";
 import { formatCard } from "@tymo/shared/format";
 import { withSystem } from "@tymo/db";
 import { auditLog, bookingStatus, bookings, customers, paymentTransactions, resources, tenants, users } from "@tymo/db/schema";
@@ -112,7 +112,7 @@ export interface AdminFacilityRow {
   waiting: number;
   bookedUpcoming: number;
   staffCount: number;
-  /** `${companyWebUrl}/book/${slug}` */
+  /** `${companyUrls(slug).web}/book/${slug}` */
   bookingPageUrl: string;
   /** Facility currency (lower case) for the fee totals below. */
   currency: string;
@@ -442,7 +442,7 @@ export async function getAdminBooking(bookingId: string): Promise<AdminBookingDe
       staffNotes: found.staffNotes,
       waiverAccepted: !!found.waiverAcceptedAt,
       source: found.source,
-      staffAppUrl: `${env.companyServicesUrl}/staff/bookings/${found.id}`,
+      staffAppUrl: `${companyUrls(found.facilitySlug).staff}/staff/bookings/${found.id}`,
       timeline,
     };
   });
@@ -491,7 +491,7 @@ export async function listAdminFacilities(): Promise<AdminFacilityRow[]> {
       waiting: Number(byTenant.get(t.id)?.waiting ?? 0),
       bookedUpcoming: Number(byTenant.get(t.id)?.bookedUpcoming ?? 0),
       staffCount: staffByTenant.get(t.id) ?? 0,
-      bookingPageUrl: `${env.companyWebUrl}/book/${t.slug}`,
+      bookingPageUrl: `${companyUrls(t.slug).web}/book/${t.slug}`,
       currency: t.currency,
       platformFees30dCents: Number(feesFor(t.id, t.currency)?.recent ?? 0),
       platformFeesTotalCents: Number(feesFor(t.id, t.currency)?.total ?? 0),

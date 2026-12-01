@@ -1,6 +1,6 @@
 import "server-only";
 import { and, asc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
-import { env } from "@tymo/shared/env";
+import { companyUrls } from "@tymo/shared/company-clients";
 import { formatCard, formatCents, formatRate } from "@tymo/shared/format";
 import type {
   ApprovalQueueItem,
@@ -1201,7 +1201,7 @@ export async function getSetupChecklist(ctx: StaffContext): Promise<SetupCheckli
       payoutsConnected: !!t.stripeAccountId && t.stripeChargesEnabled,
       testBookingDone: !!t.testBookingDoneAt,
       bookingsEnabled: t.bookingsEnabled,
-      bookingLink: `${env.companyWebUrl}/book/${t.slug}`,
+      bookingLink: `${companyUrls(t.slug).web}/book/${t.slug}`,
     };
   });
 }

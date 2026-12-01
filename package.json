@@ -19,7 +19,8 @@
     "db:seed": "tsx packages/company/scripts/seed.ts",
     "db:reset": "tsx packages/company/scripts/reset.ts",
     "db:prepare": "tsx packages/company/scripts/prepare.ts",
-    "stripe:smoke": "tsx --conditions=react-server packages/platform/scripts/stripe-smoke.ts"
+    "stripe:smoke": "tsx --conditions=react-server packages/platform/scripts/stripe-smoke.ts",
+    "stripe:webhook": "tsx --conditions=react-server packages/platform/scripts/stripe-webhook-setup.ts"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",

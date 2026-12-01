@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { requireStaff } from "@tymo/platform/auth";
+import { requireStaff } from "@tymo/platform/auth/remote";
 import { can } from "@tymo/platform/auth/permissions";
-import { listTransactions } from "@tymo/company/finance";
+import { listTransactions } from "@tymo/company/remote/finance";
 import { buttonClass } from "@tymo/ui";
 import { Card, EmptyState, PageHeader } from "@/components/staff/Page";
 import { DownloadIcon } from "@/components/staff/icons";

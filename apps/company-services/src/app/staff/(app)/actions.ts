@@ -4,13 +4,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { StaffActionResult } from "@tymo/shared/types";
-import { requireOwner, requireStaff, signOut } from "@tymo/platform/auth";
+import { requireOwner, requireStaff, signOut } from "@tymo/platform/auth/remote";
 import {
   approveBooking,
   confirmFieldsAndPrices,
   declineBooking,
   setBookingsEnabled,
-} from "@tymo/company/staff";
+} from "@tymo/company/remote/staff";
 
 const bookingId = z.string().trim().min(1).max(100);
 const reason = z.string().trim().max(500);

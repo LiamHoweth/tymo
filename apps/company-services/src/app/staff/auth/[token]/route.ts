@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { consumeMagicLink } from "@tymo/platform/auth";
+import { consumeMagicLink } from "@tymo/platform/auth/remote";
 
 /** The emailed sign-in link: one use, 15 minutes. Sets the session cookie and opens the staff app. */
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }): Promise<Response> {

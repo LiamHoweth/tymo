@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Button, Display, Kicker, Spark, TymoLogo } from "@tymo/ui";
 import { env } from "@tymo/shared/env";
-import { getStaffSession } from "@tymo/platform/auth";
+import { getStaffSession } from "@tymo/platform/auth/remote";
 import { demoSignIn } from "./demo";
 import { LoginForm, type LinkError } from "./LoginForm";
 

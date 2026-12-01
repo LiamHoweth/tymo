@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { requireStaff } from "@tymo/platform/auth";
-import { getApprovalQueue, getSetupChecklist } from "@tymo/company/staff";
+import { requireStaff } from "@tymo/platform/auth/remote";
+import { getApprovalQueue, getSetupChecklist } from "@tymo/company/remote/staff";
 import { ApprovalQueue } from "@/components/staff/approvals/ApprovalQueue";
 import { SetupChecklist } from "@/components/staff/approvals/SetupChecklist";
 import { Notice, PageHeader } from "@/components/staff/Page";

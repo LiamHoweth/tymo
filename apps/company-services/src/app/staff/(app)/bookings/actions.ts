@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { CancelBookingInput, StaffActionResult } from "@tymo/shared/types";
-import { requireStaff } from "@tymo/platform/auth";
-import { cancelBooking, resendCustomerLink, saveStaffNotes } from "@tymo/company/staff";
+import { requireStaff } from "@tymo/platform/auth/remote";
+import { cancelBooking, resendCustomerLink, saveStaffNotes } from "@tymo/company/remote/staff";
 
 const bookingId = z.string().trim().min(1).max(100);
 

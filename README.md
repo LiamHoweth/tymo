@@ -12,8 +12,12 @@ uses Tymo, sharing code through packages.
 
 | | Website | Services |
 | --- | --- | --- |
-| **Tymo** | [`apps/tymo-web`](apps/tymo-web): marketing site and quote intake | [`apps/tymo-services`](apps/tymo-services): Stripe webhooks, scheduled sweep, email outbox |
+| **Tymo** | [`apps/tymo-web`](apps/tymo-web): marketing site and quote intake | [`apps/tymo-services`](apps/tymo-services): the booking backend: company API, database, Stripe webhooks, scheduled sweep, email |
 | **Company** | [`apps/company-web`](apps/company-web): facility landing pages and renter booking | [`apps/company-services`](apps/company-services): the facility staff app (approvals, calendar, blocks, settings) |
+
+Company apps hold no database or provider keys. They call Tymo services'
+company API with their own credential (`TYMO_API_URL`, `TYMO_API_KEY`), so
+each company can run in its own hosting project.
 
 | Package | What it holds |
 | --- | --- |
@@ -59,6 +63,7 @@ lands in the dev outbox. Fake cards: any 16 digits work, `4000 0000 0000
 | `npm run build` | Production build of every app |
 | `npm run db:reset` | Wipe local data, migrate and seed (stop `npm run dev` first) |
 | `npm run db:generate` | Generate SQL migrations from the schema |
+| `node packages/platform/scripts/issue-company-key.mjs` | Issue or rotate a company app's API credential on Railway ([docs/DEPLOY.md](docs/DEPLOY.md)) |
 
 The hosted facility proposal uses public profile data at runtime and keeps
 fictional Redbud prices and availability in the separate booking preview.

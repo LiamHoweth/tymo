@@ -1,6 +1,6 @@
 import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
-import { env } from "@tymo/shared/env";
+import { companyUrls } from "@tymo/shared/company-clients";
 import { withSystem } from "@tymo/db";
 import { tenants } from "@tymo/db/schema";
 import { getPaymentProvider } from "./index";
@@ -45,7 +45,7 @@ export async function createOnboardingUrl(tenantId: string): Promise<string> {
       tenantId,
       legalName: tenant.legalName || tenant.name,
       email: tenant.contactEmail,
-      websiteUrl: `${env.companyWebUrl}/book/${tenant.slug}`,
+      websiteUrl: `${companyUrls(tenant.slug).web}/book/${tenant.slug}`,
       statementDescriptor: tenant.statementDescriptor,
       country: tenant.country,
       currency: tenant.currency,
@@ -60,10 +60,11 @@ export async function createOnboardingUrl(tenantId: string): Promise<string> {
     stripeAccountId = (await loadTenant(tenantId)).stripeAccountId ?? created.stripeAccountId;
   }
 
+  const staffUrl = companyUrls(tenant.slug).staff;
   const { url } = await provider.createOnboardingLink({
     stripeAccountId,
-    refreshUrl: `${env.companyServicesUrl}/api/stripe/connect/start`,
-    returnUrl: `${env.companyServicesUrl}/api/stripe/connect/return`,
+    refreshUrl: `${staffUrl}/api/stripe/connect/start`,
+    returnUrl: `${staffUrl}/api/stripe/connect/return`,
   });
   return url;
 }
@@ -96,7 +97,7 @@ export async function refreshConnectStatus(tenantId: string): Promise<ConnectedA
   );
 
   if (status.chargesEnabled && !tenant.stripeWalletDomainAt) {
-    const domain = walletDomain(env.companyWebUrl);
+    const domain = walletDomain(companyUrls(tenant.slug).web);
     if (domain) {
       try {
         const res = await provider.registerWalletDomain({ stripeAccountId, domain });

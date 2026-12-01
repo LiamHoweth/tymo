@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { formatPhone } from "@tymo/shared/format";
-import { requireStaff } from "@tymo/platform/auth";
+import { requireStaff } from "@tymo/platform/auth/remote";
 import { can } from "@tymo/platform/auth/permissions";
-import { getMembership } from "@tymo/company/memberships";
+import { getMembership } from "@tymo/company/remote/memberships";
 import { Notice, buttonClass } from "@tymo/ui";
 import { Card, DetailRow, EmptyState, PageHeader, SectionTitle } from "@/components/staff/Page";
 import { MailIcon, PhoneIcon } from "@/components/staff/icons";

@@ -1,9 +1,10 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
-import type { StaffSession } from "@tymo/platform/auth";
+import type { StaffSession } from "@tymo/platform/auth/remote";
 import { normalizeCurrency } from "@tymo/shared/money";
-import { getConnectStatus } from "@tymo/company/finance";
-import { listPlans } from "@tymo/company/memberships";
+import { getConnectStatus } from "@tymo/company/remote/finance";
+import { listPlans } from "@tymo/company/remote/memberships";
 
 /**
  * The facility's charging currency, for parsing typed prices. Read from the
@@ -14,13 +15,15 @@ export const facilityCurrency = cache(async (session: StaffSession): Promise<str
   try {
     const status = await getConnectStatus(session);
     if (status.currency) return normalizeCurrency(status.currency);
-  } catch {
+  } catch (err) {
+    unstable_rethrow(err);
     // Fall through to the plans.
   }
   try {
     const [plan] = await listPlans(session);
     if (plan?.currency) return normalizeCurrency(plan.currency);
-  } catch {
+  } catch (err) {
+    unstable_rethrow(err);
     // Fall through to the default.
   }
   return "usd";

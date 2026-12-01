@@ -1,10 +1,11 @@
+import { unstable_rethrow } from "next/navigation";
 import type { Metadata } from "next";
 import type { SettingsView } from "@tymo/shared/types";
 import { formatDuration, formatPhone } from "@tymo/shared/format";
 import type { ConnectStatusView } from "@tymo/shared/payments";
-import { requireStaff, type StaffSession } from "@tymo/platform/auth";
-import { getSettings } from "@tymo/company/staff";
-import { getConnectStatus } from "@tymo/company/finance";
+import { requireStaff, type StaffSession } from "@tymo/platform/auth/remote";
+import { getSettings } from "@tymo/company/remote/staff";
+import { getConnectStatus } from "@tymo/company/remote/finance";
 import { StatusTag, buttonClass } from "@tymo/ui";
 import { Card, DetailRow, Notice, PageHeader, SectionTitle } from "@/components/staff/Page";
 import { CopyLinkButton } from "@/components/staff/CopyLinkButton";
@@ -52,6 +53,7 @@ async function connectStatusOrNull(session: StaffSession): Promise<ConnectStatus
   try {
     return await getConnectStatus(session);
   } catch (err) {
+    unstable_rethrow(err);
     console.error("[settings] connect status unavailable", err);
     return null;
   }

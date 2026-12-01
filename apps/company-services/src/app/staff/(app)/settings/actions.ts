@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireOwner } from "@tymo/platform/auth";
-import { inviteStaff, updateResourcePrice } from "@tymo/company/staff";
+import { requireOwner } from "@tymo/platform/auth/remote";
+import { inviteStaff, updateResourcePrice } from "@tymo/company/remote/staff";
 
 /** Owner only. Price is whole cents per hour. */
 export async function updatePriceAction(resourceId: string, priceCentsPerHour: number): Promise<{ ok: boolean; message: string }> {

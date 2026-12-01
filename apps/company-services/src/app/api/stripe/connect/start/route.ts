@@ -1,6 +1,6 @@
-import { redirect } from "next/navigation";
-import { requireOwner } from "@tymo/platform/auth";
-import { createOnboardingUrl } from "@tymo/platform/payments/connect";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { requireOwner } from "@tymo/platform/auth/remote";
+import { createOnboardingUrl } from "@tymo/company/remote/finance";
 
 /**
  * Owner taps "Connect payouts": create the facility's Stripe account if it
@@ -14,6 +14,7 @@ export async function GET(): Promise<Response> {
   try {
     url = await createOnboardingUrl(session.tenantId);
   } catch (err) {
+    unstable_rethrow(err);
     console.error("[stripe] could not start onboarding", err);
   }
   redirect(url ?? "/staff/settings?payouts=error");

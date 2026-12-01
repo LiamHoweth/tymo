@@ -16,9 +16,7 @@
     "@tymo/shared": "*",
     "@tymo/ui": "*",
     "@tymo/company": "*",
-    "@tymo/db": "*",
     "@tymo/platform": "*",
-    "drizzle-orm": "^0.45.4",
     "luxon": "^3.7.2",
     "zod": "^4.6.7",
     "server-only": "^0.0.1"

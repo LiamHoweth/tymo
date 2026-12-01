@@ -1,8 +1,9 @@
+import { unstable_rethrow } from "next/navigation";
 import type { NextRequest } from "next/server";
-import { getStaffSession } from "@tymo/platform/auth";
+import { getStaffSession } from "@tymo/platform/auth/remote";
 import { PermissionError, can } from "@tymo/platform/auth/permissions";
-import { rateLimit } from "@tymo/platform/security/rate-limit";
-import { exportTransactionsCsv } from "@tymo/company/finance";
+import { rateLimit } from "@tymo/platform/security/rate-limit-remote";
+import { exportTransactionsCsv } from "@tymo/company/remote/finance";
 import { contentDisposition, parseTransactionFilters } from "@/components/staff/payments/model";
 
 const NO_STORE = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -44,6 +45,7 @@ export async function GET(request: NextRequest): Promise<Response> {
       },
     });
   } catch (err) {
+    unstable_rethrow(err);
     if (err instanceof PermissionError) return text(403, "Only the owner can export payments.");
     console.error("[payments] export failed", err);
     return text(500, "The export didn't work. Try again in a moment.");

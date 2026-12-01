@@ -1,6 +1,6 @@
 "use server";
 
-import { requestMagicLink } from "@tymo/platform/auth";
+import { requestMagicLink } from "@tymo/platform/auth/remote";
 import { normalizeEmail } from "@tymo/platform/auth/tokens";
 
 export interface LoginState {

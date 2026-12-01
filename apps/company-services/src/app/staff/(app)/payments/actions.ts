@@ -1,12 +1,13 @@
 "use server";
 
+import { unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { FinanceActionResult } from "@tymo/shared/payments";
 import { formatMoney } from "@tymo/shared/money";
-import { requireStaff } from "@tymo/platform/auth";
+import { requireStaff } from "@tymo/platform/auth/remote";
 import { can } from "@tymo/platform/auth/permissions";
-import { getTransaction, refundTransaction, syncWithStripe } from "@tymo/company/finance";
+import { getTransaction, refundTransaction, syncWithStripe } from "@tymo/company/remote/finance";
 import { parseRefundAmount } from "@/components/staff/payments/model";
 
 const transactionId = z.string().trim().min(1).max(100);
@@ -29,6 +30,7 @@ export async function syncWithStripeAction(): Promise<FinanceActionResult> {
     refreshFinance();
     return result;
   } catch (err) {
+    unstable_rethrow(err);
     console.error("[payments] sync with Stripe failed", err);
     return { ok: false, error: "unavailable", message: "Couldn't reach Stripe. Nothing changed. Try again in a minute." };
   }
@@ -83,6 +85,7 @@ export async function refundAction(_prev: FinanceActionResult | null, form: Form
     refreshFinance();
     return result;
   } catch (err) {
+    unstable_rethrow(err);
     console.error("[payments] refund failed", err);
     return {
       ok: false,

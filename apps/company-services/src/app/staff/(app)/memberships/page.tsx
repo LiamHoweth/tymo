@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import type { MembershipPlanView } from "@tymo/shared/payments";
-import { requireStaff } from "@tymo/platform/auth";
+import { requireStaff } from "@tymo/platform/auth/remote";
 import { can } from "@tymo/platform/auth/permissions";
-import { listMemberships, listPlans } from "@tymo/company/memberships";
+import { listMemberships, listPlans } from "@tymo/company/remote/memberships";
 import { StatusTag } from "@tymo/ui";
 import { Card, EmptyState, PageHeader, SectionTitle } from "@/components/staff/Page";
 import { plural } from "@/components/staff/format";

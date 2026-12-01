@@ -1,73 +1,304 @@
 # Deploying Tymo
 
-The deployment uses two Railway projects in Erjon's workspace. **Tymo**
-hosts the marketing site, its company and quote intake, and its private
-lead database. **Advance Soccer Complex** hosts the public facility
-proposal and Redbud sample booking flow, with its own private staff app,
-platform and Postgres.
+Tymo runs on Railway in two kinds of projects:
+
+- **Tymo** owns everything shared: the marketing site with its private lead
+  database, and the booking backend (`tymo-services` and its private
+  `booking-db` Postgres). Every platform secret lives here, on
+  `tymo-services` only.
+- **One project per company** runs only that company's branded apps: the
+  company website and the staff app. They hold no database URL and no
+  provider keys. They reach the booking engine through the company API on
+  `tymo-services` with their own credential
+  ([docs/ARCHITECTURE.md](ARCHITECTURE.md#company-api)).
+
+The first company project is **Advance Soccer Complex**, a prospect
+proposal. Its booking data is the fictional Redbud demo tenant, with the
+prospect's public profile layered on by `TYMO_FACILITY_PROFILE`.
+
+Both projects have a `production` and a `staging` environment. A company
+app always talks to the `tymo-services` of the same environment name.
+
+## Service and data map
+
+| Service | Before the move | After the move |
+| --- | --- | --- |
+| `tymo` (`apps/tymo-web`) and its `Postgres` (leads) | Tymo | Tymo (unchanged; lead data never mixes with booking data) |
+| `tymo-services` (`apps/tymo-services`) | Advance Soccer Complex | Tymo |
+| Booking Postgres | Advance Soccer Complex (`Postgres`) | Tymo (`booking-db-production`, `booking-db-staging`; private, no public TCP proxy) |
+| `advance-web` (`apps/company-web`) | Advance Soccer Complex, with `DATABASE_URL` | Advance Soccer Complex, company API only |
+| `redbud-staff` (`apps/company-services`, demo staff app) | Advance Soccer Complex, with `DATABASE_URL` | Advance Soccer Complex, company API only |
+| Old `tymo-services` and `Postgres` in Advance Soccer Complex | Live | Stopped (not deleted) and kept recoverable until the founder retires them |
+
+**Status (2026-12-01, cutover done in both environments).** Everything
+below deploys from branch `tymo-backend-api` until it merges to `main`
+(per-environment deploy triggers; see "Railway notes").
+
+| Environment | Tymo `tymo-services` | Booking database | Company apps |
+| --- | --- | --- | --- |
+| production | `https://tymo-services-production-217cece1.up.railway.app`, cron on | `booking-db-production` (copied from the old production database, ids kept) | `advance-web` (`https://advance-soccer-complex-preview.up.railway.app`, preview) and `redbud-staff` (private, no public domain) on the company API |
+| staging | `https://tymo-services-staging-da23e342.up.railway.app`, cron on | `booking-db-staging` (copied from the old staging database) | `advance-web` (`https://advance-web-staging.up.railway.app`) and `redbud-staff` (`https://redbud-staff-staging.up.railway.app`) on the company API |
+
+The old Advance Soccer Complex `tymo-services` is stopped in both
+environments (no running deployment); its last good deployments were
+`ec1d5089` (production) and `00bf2943` (staging). The old `Postgres` in
+each environment is untouched and still running as the recovery copy.
+All booking data is synthetic demo data (Redbud and Cedar are fictional).
 
 | Railway service | Source root | Build | Start | Readiness |
 | --- | --- | --- | --- | --- |
 | `tymo` | `/` | `node --check apps/tymo-web/scripts/serve.mjs` | `npm run start -w @tymo/tymo-web` | `/api/health` |
 | `tymo-services` | `/` | `npm run build -w @tymo/tymo-services` | `npm run start -w @tymo/tymo-services` | `/api/health` |
-| `advance-web` | `/` | `npm run build -w @tymo/company-web` | `npm run start -w @tymo/company-web` | The configured proposal route (`/facility/advance`) |
+| `advance-web` | `/` | `npm run build -w @tymo/company-web` | `npm run start -w @tymo/company-web` | The proposal route (`/facility/<slug>`) in production, `/facility/redbud` on staging |
 | `redbud-staff` | `/` | `npm run build -w @tymo/company-services` | `npm run start -w @tymo/company-services` | `/staff/login` |
 
-Use Railpack with Node 24 (`RAILPACK_NODE_VERSION=24`). The three workspace
-apps install with `npm ci` (`RAILPACK_NODE_NPM_INSTALL=npm ci`). Keep
-`RAILPACK_PRUNE_DEPS=false` on `tymo-services` because its start command
-uses `tsx` to run `db:prepare`. Start it first on a fresh database so the
-other apps have a migrated schema and seeded demo data. For Git deploys,
-each Next service watches its own app, `packages/`, and the root package
-manifests and TypeScript config. The marketing service watches `apps/tymo-web/`
-and the root package manifests. It installs with
+All services deploy from `LiamHoweth/tymo`. Use Railpack with Node 24
+(`RAILPACK_NODE_VERSION=24`). The three Next apps install with `npm ci`
+(`RAILPACK_NODE_NPM_INSTALL=npm ci`). Keep `RAILPACK_PRUNE_DEPS=false` on
+`tymo-services`: its start command uses `tsx` to run `db:prepare`
+(migrations, then the demo seed only when asked), and the operator
+scripts below run inside its container. For Git deploys, each Next service
+watches its own app, `packages/`, and the root package manifests and
+TypeScript config. The marketing service watches `apps/tymo-web/` and the
+root package manifests. It installs with
 `npm ci --workspace @tymo/tymo-web --include-workspace-root=false --omit=dev`
 and uses `RAILPACK_PRUNE_DEPS=false` because the install is already scoped.
 
+Public domains: `tymo`, `tymo-services` (company apps in other projects
+and Stripe call it over HTTPS; Railway private DNS doesn't cross
+projects), and both company apps. `booking-db` and the leads `Postgres`
+stay private.
+
 ## Variables
 
-Set on the three booking workspace apps unless noted. Store secret values
-in Railway variables. `.env.example` lists their names for local development.
+Names only. Values live in Railway variables; `.env.example` lists the
+names for local development. Set every secret with
+`railway variable set <NAME> --stdin` (paste it in), never on a command
+line or in chat.
 
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}`, using private networking and a role that can `SET ROLE tymo_app` |
-| `TYMO_LEADS_DATABASE_URL` | Marketing service only. Use `${{Postgres.DATABASE_URL}}` in the **Tymo** project |
-| `PORT` | `8080` for all four web services, also the public domain's target port |
-| `COMPANY_WEB_URL` | Public URL of the company website (booking links) |
-| `COMPANY_SERVICES_URL` | Company services base URL, currently `http://redbud-staff.railway.internal:8080` |
-| `TYMO_SERVICES_URL` | Core platform base URL, currently `http://tymo-services.railway.internal:8080` |
-| `TYMO_WEB_URL` | Public URL of the Tymo website |
-| `NEXT_PUBLIC_TYMO_WEB_URL` | Company website only, at build time: "Bookings by Tymo" footer link |
-| `SESSION_SECRET` | Company website, Tymo services and the marketing service. Generate a private random value for signing checkout state and the admin console cookies |
-| `CRON_SECRET` | Tymo services only. Generate a private random value to protect `/api/cron/tick` |
-| `TYMO_REQUEST_COPY_TO` | Company website. Comma-separated inboxes that get a copy of every new booking request, with a link to the admin console (`TYMO_SERVICES_URL` must be its public URL). Delivery needs `RESEND_API_KEY` |
-| `TYMO_ADMIN_USER`, `TYMO_ADMIN_PASSWORD` | Tymo services and the marketing service. Sign-in for each read-only admin console at `/admin` (booking requests on Tymo services, website quote requests on the marketing site). Required in production along with `SESSION_SECRET`; otherwise admin sign-in is off |
-| `TYMO_INTERNAL_CRON=1` | Tymo services, single instance: run the sweep every minute in-process |
-| `PAYMENTS_MODE`, `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `TYMO_FEE_BPS`, `TYMO_ALLOW_LIVE_PAYMENTS` | Payments. Set `PAYMENTS_MODE` explicitly on every booking service: in production, fake payments run only with `PAYMENTS_MODE=fake` or a demo flag (`TYMO_DEMO`, `TYMO_SEED_DEMO`, `TYMO_PUBLIC_PREVIEW`), otherwise payments stop with "Payments are not configured". Which service needs which: [docs/payments/RAILWAY_DEPLOYMENT.md](payments/RAILWAY_DEPLOYMENT.md#variables-by-service). `TYMO_FEE_BPS` defaults to 0 in production; `TYMO_ALLOW_LIVE_PAYMENTS=1` only in production |
-| `RESEND_API_KEY`, `EMAIL_FROM` | Email delivery (outbox only when unset). The marketing service needs both to send request emails; `EMAIL_FROM` must be on a domain verified in Resend |
-| `TYMO_QUOTE_NOTIFY_TO` | Marketing service only. Comma-separated inboxes that get one clean email per new website request, with replies going to the requester |
-| `TYMO_SEED_DEMO=1` | Tymo services, demo only: seed Redbud into an empty database |
-| `TYMO_DEMO=1` | Private demo staff service only: one-tap sign-in to fictional accounts |
-| `TYMO_PUBLIC_PREVIEW=1` | Company website only. Keep sample fields, prices and availability visible and disable checkout |
-| `TYMO_FACILITY_PROFILE` | Company website only. Runtime JSON that defines the separate proposal landing and links to the actual facility's current site and rental portal |
+"both" means production and staging. Blank means the service must not
+have it.
 
-Use `PAYMENTS_MODE=fake` throughout the booking demo and keep Stripe and
-Resend keys unset. Enable public domains on the marketing and facility web
-services. Keep demo staff, platform services and both databases private.
-A real facility needs its own configuration with `TYMO_DEMO` and
-`TYMO_SEED_DEMO` unset.
+| Variable | `tymo` | `tymo-services` | `advance-web` | `redbud-staff` | Notes |
+| --- | :---: | :---: | :---: | :---: | --- |
+| `PORT` | both | both | both | both | `8080`, also the public domain's target port |
+| `TYMO_LEADS_DATABASE_URL` | both | | | | `${{Postgres.DATABASE_URL}}` in the Tymo project |
+| `DATABASE_URL` | | both | | | `${{booking-db-<env>.DATABASE_URL}}` (one database service per environment); the role must be able to `SET ROLE tymo_app` |
+| `SESSION_SECRET` | both | both | both | | Separate random value per service and environment. On `advance-web` it signs its own checkout cookie |
+| `CRON_SECRET` | | both | | | Protects `/api/cron/tick` |
+| `TYMO_INTERNAL_CRON` | | both | | | `1` on exactly one active `tymo-services` per environment (see the cutover) |
+| `TYMO_ADMIN_USER`, `TYMO_ADMIN_PASSWORD` | both | both | | | Admin console sign-in at `/admin` |
+| `PAYMENTS_MODE` | | both | | | `fake` in production (the proposal), `stripe` on staging with sandbox keys. The fake-payments guard runs on `tymo-services` |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | | staging | | | Test mode only, until [PRODUCTION_READINESS.md](payments/PRODUCTION_READINESS.md) is done |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | | staging | | | Inlined at **build** time; reaches browsers through `FacilityPublic.payments` from the API. Redeploy with a rebuild after changing it |
+| `TYMO_FEE_BPS` | | both | | | Production default is 0 when unset |
+| `TYMO_ALLOW_LIVE_PAYMENTS` | | | | | Unset everywhere for now |
+| `RESEND_API_KEY`, `EMAIL_FROM` | both | both | | | Booking and sign-in emails are sent from `tymo-services` |
+| `TYMO_REQUEST_COPY_TO` | | production | | | Inboxes copied on every new booking request. Moved here from the company website, where it was set but empty, so it is unset for now |
+| `TYMO_QUOTE_NOTIFY_TO` | both | | | | Inboxes for new website requests |
+| `TYMO_API_CLIENTS` | | both | | | JSON list of company credentials (hashes only). Managed by `issue-company-key.mjs` |
+| `TYMO_API_URL` | | | both | both | Public `https://` URL of the Tymo project's `tymo-services` in the same environment |
+| `TYMO_API_KEY` | | | both | both | This app's own credential, set by `issue-company-key.mjs` |
+| `TYMO_SERVICES_URL` | | both | | | Its own public URL (admin links in request copies) |
+| `TYMO_WEB_URL` | | both | both | both | Public Tymo website (`https://booktymo.com`) |
+| `NEXT_PUBLIC_TYMO_WEB_URL` | | | both | | Build time: "Bookings by Tymo" footer link |
+| `COMPANY_WEB_URL`, `COMPANY_SERVICES_URL` | | both | | | Fallbacks only. Each tenant's real URLs come from its `TYMO_API_CLIENTS` entries |
+| `TYMO_PUBLIC_PREVIEW` | | | production | | `1`: sample prices and availability, checkout disabled |
+| `TYMO_FACILITY_PROFILE` | | | production | | Proposal profile JSON (below) |
+| `TYMO_DEMO` | | | staging | both | `advance-web`: `/` opens the Redbud demo. `redbud-staff`: one-tap demo sign-in (its credential also needs `demo`) |
+| `TYMO_SEED_DEMO` | | | | | Leave unset on a `booking-db` that receives copied data; only for a fresh demo database |
 
-### Review website requests
+Railpack variables (`RAILPACK_*`) are as described above.
+
+### Company API credentials
+
+One credential per company app per environment, `tymo_<id>_<secret>`.
+The key goes into the app's `TYMO_API_KEY`; `tymo-services` keeps only its
+sha256 in `TYMO_API_CLIENTS`, with the app kind (`web` or `staff`), the
+tenant slugs it covers, the app's public URL and the `demo` flag. The URL
+is where Tymo sends renters and staff for that tenant (email links,
+sign-in links, Stripe return URLs).
+
+Ids in use: `advance-web-staging`, `redbud-staff-staging`,
+`advance-web-production`, `redbud-staff-production`.
+
+Issue or rotate one (the key is never printed):
+
+```bash
+node packages/platform/scripts/issue-company-key.mjs \
+  --company-project <Advance Soccer Complex project id> --service advance-web --environment staging \
+  --tymo-project <Tymo project id> --tymo-service tymo-services \
+  --id advance-web-staging --app web --tenants redbud \
+  --url https://advance-web-staging.up.railway.app
+```
+
+Add `--demo` for `redbud-staff`. Use `--dry-run` to see the new client
+list first. Both variables are staged with `--skip-deploys`: redeploy
+`tymo-services` first, then the company app. Rotating replaces the
+entry, so the old key stops working as soon as `tymo-services` redeploys.
+
+**Revoke** a credential by deleting its entry from `TYMO_API_CLIENTS` on
+`tymo-services` (which redeploys it). Calls with that key then get 401.
+
+## Cutover: move the backend into the Tymo project
+
+Do staging first, then production. One environment at a time.
+
+1. **Backend.** In the Tymo project, add `booking-db` (Postgres, no TCP
+   proxy) and `tymo-services` with the variables above. Leave
+   `TYMO_INTERNAL_CRON` and `TYMO_SEED_DEMO` unset for now. Deploy. Its
+   logs say "Migrations applied; 0 tenant(s) present, seed skipped." and
+   `/api/health` returns `{"status":"ok"}`.
+2. **Credentials.** Issue the two keys for this environment
+   (`advance-web-<env>`, `redbud-staff-<env>` with `--demo`). Redeploy
+   `tymo-services`.
+3. **Readiness from the company project.** From the running
+   `advance-web` container, check that the new backend is reachable
+   across projects:
+
+   ```bash
+   railway ssh -p "Advance Soccer Complex" -s advance-web -e <env> -- \
+     node -e 'fetch("https://<tymo-services domain of this environment>/api/health").then(r=>r.text()).then(console.log)'
+   ```
+
+   Expect `{"status":"ok"}`. A `POST /api/company/v1/public.getFacility`
+   without a key should answer 401.
+4. **Quiet window.** Pick a time with no bookings in progress. Unset
+   `TYMO_INTERNAL_CRON` on the old `tymo-services` in Advance Soccer
+   Complex and redeploy it, so no sweep writes during the copy.
+5. **Copy the data** with `packages/db/scripts/copy-tables.cjs`. It runs
+   inside a service that has `DATABASE_URL`. The script doesn't need to be
+   deployed: write it into the container's `/tmp` over `railway ssh`
+   (base64), then run it with `NODE_PATH=/app/node_modules`. Ids and links
+   are kept.
+
+   ```bash
+   B=$(base64 -w0 packages/db/scripts/copy-tables.cjs)
+   # Old database (Advance Soccer Complex). Keep the dump outside the repo: it is the backup.
+   railway ssh -p <ASC project id> -s tymo-services -e <env> -- \
+     sh -c "echo $B | base64 -d > /tmp/copy.cjs && NODE_PATH=/app/node_modules node /tmp/copy.cjs export" \
+     </dev/null 2>/dev/null | tr -d '\r\n' > <backup dir>/booking-<env>.b64
+   # New database (Tymo), migrated and unseeded. railway ssh doesn't pass
+   # stdin, and one long argument fails on Windows, so upload in chunks:
+   railway ssh -p <Tymo project id> -s tymo-services -e <env> -- sh -c "echo $B | base64 -d > /tmp/copy.cjs && : > /tmp/dump.b64"
+   for c in $(fold -w 6000 <backup dir>/booking-<env>.b64); do
+     railway ssh -p <Tymo project id> -s tymo-services -e <env> -- sh -c "printf %s $c >> /tmp/dump.b64" </dev/null
+   done
+   railway ssh -p <Tymo project id> -s tymo-services -e <env> -- \
+     sh -c "NODE_PATH=/app/node_modules node /tmp/copy.cjs import < /tmp/dump.b64"
+   ```
+
+   `import` prints per-table counts and exits 2 if any differ. After the
+   switch, run `copy-tables.cjs counts` on the old database: if it still
+   equals the export, nothing was written there during the window. Also
+   check foreign keys (no orphan rows, since import loads with
+   `session_replication_role = replica`), row-level security and the
+   `tymo_app` role on the new database.
+6. **Scheduler.** Set `TYMO_INTERNAL_CRON=1` on the new `tymo-services`
+   and redeploy. Exactly one scheduler per environment is active from now
+   on.
+7. **Switch the company apps one at a time.** Both must run a commit that
+   includes the company API (fda3216 or later). For `redbud-staff`, then
+   `advance-web`: set `TYMO_API_URL`, check `TYMO_API_KEY` is staged, remove
+   `DATABASE_URL`, `CRON_SECRET`, `PAYMENTS_MODE`, every `STRIPE_*`
+   variable, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `TYMO_FEE_BPS`,
+   `RESEND_API_KEY`, `EMAIL_FROM` and `TYMO_REQUEST_COPY_TO`, and redeploy.
+   Check it (below) before the next one. Do both inside the same window:
+   while only one is switched, the other still writes to the old database.
+8. **Retire the old backend.** Stop the old `tymo-services` deployment in
+   Advance Soccer Complex (don't delete it). Keep the old `Postgres` as it
+   is: nothing writes to it any more, and it stays recoverable until the
+   founder retires it.
+
+### Checks after each switch
+
+- `tymo-services` `/api/health` is `{"status":"ok"}` and its logs show no
+  `[api] … failed` or `ignoring an invalid company client entry`.
+- `redbud-staff`: `/staff/login`, demo sign-in on staging, the approval
+  queue and calendar load with the copied bookings.
+- `advance-web`: the proposal route in production; `/book/redbud` loads
+  fields and availability (preview mode in production, checkout on
+  staging).
+- Company app logs show no `TYMO_API_URL and TYMO_API_KEY must be set` and
+  no `Tymo services is unreachable`.
+
+## Rollback
+
+1. On each company app, set its deploy trigger back to
+   `codex/tymo-foundation` (`deploymentTriggerUpdate`), restore
+   `DATABASE_URL` as `${{Postgres.DATABASE_URL}}` (and `PAYMENTS_MODE=fake`,
+   `TYMO_FEE_BPS=200`), and redeploy its **previous** deployment, from
+   before the company API.
+2. Restart the old `tymo-services` in Advance Soccer Complex and set
+   `TYMO_INTERNAL_CRON=1` on it again.
+3. Unset `TYMO_INTERNAL_CRON` on the new `tymo-services` and redeploy it.
+4. Data written to `booking-db` after the cutover is only there. To keep
+   it, take a fresh export of the old database first (backup), then export
+   from the new `tymo-services` and run `copy-tables.cjs import --replace`
+   in the old one. `--replace` wipes the target's tables first.
+
+## Railway notes
+
+- `railway environment edit --service-config …` can report success and
+  change nothing. Use `railway api` (GraphQL) instead:
+  `serviceInstanceUpdate` (start command, health check),
+  `deploymentTriggerUpdate` (the branch one environment deploys),
+  `serviceInstanceDeploy` with `latestCommit: true` (deploy now),
+  `serviceDomainCreate` and `environmentPatchCommit` (give an existing
+  service an instance in another environment).
+- `railway redeploy` reuses the old deployment's settings; after changing
+  a start command or variables, deploy the latest commit instead.
+- `railway variable delete` stages the change; it takes effect on the
+  next deploy.
+- Never print environment values while checking a container (no
+  `echo $VAR`, no `${VAR:-…}`): print `present`/`absent` instead. If a
+  secret is ever printed, rotate it.
+
+## Add the next company
+
+1. Create a Railway project named after the company, with `production`
+   and `staging` environments.
+2. Add two services from `LiamHoweth/tymo`: `<company>-web`
+   (`apps/company-web`) and `<company>-staff` (`apps/company-services`),
+   with the build and start commands in the service table above and
+   public domains.
+3. Create the company's tenant in `booking-db` of each environment.
+   There is no script for this yet; do it deliberately and record how.
+4. Issue two keys per environment with `issue-company-key.mjs`
+   (`--app web` and `--app staff`, `--tenants <slug>`, `--url` set to each
+   app's public URL). No `--demo` for a real facility.
+5. On both apps set `TYMO_API_URL`, `TYMO_WEB_URL`, and on the web app
+   `SESSION_SECRET` and `NEXT_PUBLIC_TYMO_WEB_URL`. Never `TYMO_DEMO`,
+   `TYMO_SEED_DEMO` or `DATABASE_URL`. Point any custom domains, then
+   reissue the keys if the URLs changed (the URL lives in the client
+   entry).
+6. Redeploy `tymo-services`, then the two apps. Verify with the checks
+   above: sign-in link arrives, booking pages load, and a credential for
+   one company gets 403 on another company's slug.
+7. On staging, the new facility's owner connects a sandbox account from
+   staff **Settings → Connect payouts**. The shared staging backend
+   already has the Stripe keys and Connect webhook. The company apps use
+   their company API credentials. Verify that a test-card booking
+   authorizes, staff approval captures it, and Stripe Workbench shows
+   successful deliveries to the staging endpoint. See
+   [Stripe setup](payments/STRIPE_SETUP.md#6-connect-a-test-facility) and
+   [payment testing](payments/PAYMENT_TESTING.md).
+
+For a separate backend stack, provision its own database, Stripe sandbox
+credentials, and Connect endpoint for its staging domain. Follow
+[Switching on Stripe test mode](#switching-on-stripe-test-mode).
+
+## Review website requests
 
 The marketing site uses `NODE_ENV=production` and initializes its request
-table at startup. Two forms save to it in the **Tymo** project's database:
-the company intake ("Book a demo" on `/company-intake.html`, posted to
-`POST /api/intake`; it replaced the former Formspree form) and the older
-quote form (`POST /api/quote`). Each row's `kind` is `company_intake` or
-`quote`, and the site confirms receipt either way. Startup adds the intake
-columns without touching existing rows. Operators with Railway SSH access
-can review the most recent requests from the `tymo` service shell.
+table at startup. Two forms save to it in the **Tymo** project's lead
+database: the company intake ("Book a demo" on `/company-intake.html`,
+posted to `POST /api/intake`; it replaced the former Formspree form) and
+the older quote form (`POST /api/quote`). Each row's `kind` is
+`company_intake` or `quote`, and the site confirms receipt either way.
+Startup adds the intake columns without touching existing rows. Operators
+with Railway SSH access can review the most recent requests from the
+`tymo` service shell.
 
 ```bash
 npm run quotes:list -w @tymo/tymo-web -- 20
@@ -96,7 +327,7 @@ Only share request records with authorized staff. Keep personal information
 out of issues, logs, fixtures and public analytics. Review and reply from
 the approved business inbox while requests are handled manually.
 
-### Facility proposal profile
+## Facility proposal profile
 
 Add the profile to `advance-web` with `TYMO_PUBLIC_PREVIEW=1`. The project's
 public root then redirects to `/facility/<slug>`. The profile is separate
@@ -122,58 +353,65 @@ the `advance-web` readiness path to the profile's `/facility/<slug>` route.
 
 ## Deployment checks
 
-Use `railway status` and `railway deployment list` with the explicit project
-and service. Check the deployed commit and the configured readiness path.
-Follow the proposal's sample booking link to `/book/redbud` and verify that
-sample availability opens in preview mode. Check the official rental link
-against the facility's public website. For workflow changes, exercise full
-fake checkout and staff approval locally with `npm run dev`. For the website
-request flow, verify `/api/health`, submit an authorized synthetic demo
-request from `/company-intake.html`, confirm the exact saved record through
-the operator workflow, and remove that test record afterward.
+Use `railway status` and `railway deployment list` with the explicit project,
+environment and service. Check the deployed commit and the configured
+readiness path. Follow the proposal's sample booking link to `/book/redbud`
+and verify that sample availability opens in preview mode. Check the
+official rental link against the facility's public website. For workflow
+changes, exercise full fake checkout and staff approval locally with
+`npm run dev`. For the website request flow, verify `/api/health`, submit an
+authorized synthetic demo request from `/company-intake.html`, confirm the
+exact saved record through the operator workflow, and remove that test
+record afterward.
 
 ## Switching on Stripe test mode
 
 The full guides live in [docs/payments/](payments/README.md):
 [STRIPE_SETUP.md](payments/STRIPE_SETUP.md) (Stripe Dashboard steps),
-[RAILWAY_DEPLOYMENT.md](payments/RAILWAY_DEPLOYMENT.md) (variables per
-service, migration, environments, rollback) and
+[RAILWAY_DEPLOYMENT.md](payments/RAILWAY_DEPLOYMENT.md) (variables,
+migration, environments, rollback) and
 [PAYMENT_TESTING.md](payments/PAYMENT_TESTING.md) (team test session).
 
-Do these in your own Stripe and hosting dashboards (keys stay out of chat
-and out of this repo). Use a separate staging deployment with its own
-database, authorized staff access and a public tymo-services domain for
-the webhook. The public preview stays in fake mode. As of 2026-11-28 the
-code passes its automated tests but hasn't been run against Stripe test
-mode yet; this section is the plan for doing that.
+Stripe test mode lives on the Tymo project's **staging** `tymo-services`
+only. The production proposal stays `PAYMENTS_MODE=fake`. Keys stay out of
+chat and out of this repo.
+
+The shared staging backend already has test mode configured. Use this
+sequence when setting up a fresh backend or replacing its sandbox.
 
 1. **Stripe sandbox:** open Connect and finish the platform setup
-   (facility pays Stripe fees, Stripe carries losses, full Dashboard).
-2. **Keys:** Developers > API keys: the test publishable key (`pk_test_...`)
-   and test secret key (`sk_test_...`). Live keys are refused unless
-   `TYMO_ALLOW_LIVE_PAYMENTS=1`; never set that outside production.
-3. **Webhook:** Developers > Webhooks > Add endpoint
-   `<public tymo-services URL>/api/stripe/webhook`, listening to **events
-   on connected accounts**, with every event in `STRIPE_WEBHOOK_EVENTS`
-   (`packages/platform/src/payments/stripe-events.ts`). Copy the signing
-   secret.
-4. **Variables:** set `PAYMENTS_MODE=stripe` and `STRIPE_SECRET_KEY` on
-   Tymo services, company website and company services;
-   `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` on the company website (build
-   time); `STRIPE_WEBHOOK_SECRET` on Tymo services; the same
-   `TYMO_FEE_BPS` on all three. Deploy Tymo services first (it applies
-   the additive `0001_payments` migration), then the others.
-5. **Connect a facility:** sign in to company services as the owner, open
-   Settings, tap **Connect payouts** and finish Stripe's test onboarding
-   (company services must be reachable from the owner's browser for the
-   return link).
-6. **Try it:** book with `4242 4242 4242 4242`, approve it as staff, and
-   find the payment and Tymo's application fee in Stripe's test dashboard
-   and on the owner's **Payments** page. Then run part B of the team test
-   session in [PAYMENT_TESTING.md](payments/PAYMENT_TESTING.md).
+   (facility pays Stripe fees, Stripe carries losses, full Dashboard,
+   branding).
+2. **Keys:** Developers > API keys. Paste `sk_test_...` into
+   `STRIPE_SECRET_KEY` and `pk_test_...` into
+   `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` on staging `tymo-services` with
+   `railway variable set <NAME> --stdin`. Live keys are refused unless
+   `TYMO_ALLOW_LIVE_PAYMENTS=1`. Leave that unset. Deploy the latest
+   commit and wait for `/api/health` before running the webhook script.
+3. **Webhook:** an endpoint at
+   `/api/stripe/webhook` on the backend's staging domain, listening to
+   **events on connected accounts**, with every event in
+   `STRIPE_WEBHOOK_EVENTS`. Create it in the Dashboard, or with
+   `npm run stripe:webhook` inside the container
+   ([STRIPE_SETUP.md](payments/STRIPE_SETUP.md#5-webhook-endpoint)). Its
+   signing secret goes into `STRIPE_WEBHOOK_SECRET` on the same service.
+4. **Variables:** on staging `tymo-services` set `PAYMENTS_MODE=stripe` and
+   `TYMO_FEE_BPS=200`, then deploy with `serviceInstanceDeploy` and
+   `latestCommit: true` as described in [Railway notes](#railway-notes).
+   The build inlines the publishable key.
+5. Run `npm run stripe:smoke` inside the staging
+   container against an existing charge-enabled sandbox account. Check
+   the staging webhook's delivery status in Stripe Workbench. After a
+   domain cutover, check for retired sandbox endpoints that still receive
+   events, especially `invoice.created`. Disable an obsolete destination
+   after confirming its hostname is unrouted and the active endpoint is
+   healthy.
+6. Complete step 7 in [Add the next company](#add-the-next-company)
+   for the facility being tested.
 
 ## Email
 
-Set `RESEND_API_KEY` and `EMAIL_FROM` (a verified sending domain). Without
-them, emails are written to the `email_outbox` table only, and staff
-sign-in links can't reach anyone outside demo mode.
+Set `RESEND_API_KEY` and `EMAIL_FROM` (a verified sending domain) on
+`tymo-services` (booking emails) and `tymo` (website requests). Without
+them, booking emails are written to the `email_outbox` table only, and
+staff sign-in links can't reach anyone outside demo mode.

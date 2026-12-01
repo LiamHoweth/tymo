@@ -1,5 +1,5 @@
 import "server-only";
-import { rateLimit } from "@tymo/platform/security/rate-limit";
+import { rateLimit } from "@tymo/platform/security/rate-limit-remote";
 import { getClientKey } from "./client-key";
 
 /** Per-caller limits for public server actions. Keys read "<scope>:ip:<address>". */
