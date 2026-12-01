@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { requireStaff } from "@tymo/platform/auth";
-import { listBlocks } from "@tymo/company/staff";
+import { requireStaff } from "@tymo/platform/auth/remote";
+import { listBlocks } from "@tymo/company/remote/staff";
 import { ButtonLink } from "@tymo/ui";
 import { PageHeader } from "@/components/staff/Page";
 import { PlusIcon } from "@/components/staff/icons";

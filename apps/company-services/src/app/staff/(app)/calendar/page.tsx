@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DateTime } from "luxon";
-import { requireStaff } from "@tymo/platform/auth";
-import { getCalendarDay, getCalendarWeek } from "@tymo/company/staff";
+import { requireStaff } from "@tymo/platform/auth/remote";
+import { getCalendarDay, getCalendarWeek } from "@tymo/company/remote/staff";
 import { ButtonLink } from "@tymo/ui";
 import { PageHeader } from "@/components/staff/Page";
 import { ChevronLeft, ListIcon, PlusIcon } from "@/components/staff/icons";

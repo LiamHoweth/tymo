@@ -149,6 +149,18 @@ function baseEvent(sourceType: string, accountId: string | null, observedAt: Dat
   return { eventId: fakeId("evt"), sourceType, accountId, observedAt, livemode: false as const };
 }
 
+/**
+ * The fake hosted checkout page lives on the tenant's own company website.
+ * The provider only knows the success URL (`<company web>/book/<slug>/…`,
+ * built from companyUrls), so take the site's base URL from it; fall back to
+ * COMPANY_WEB_URL for a URL of any other shape.
+ */
+function fakeCheckoutUrl(sessionId: string, successUrl: string): string {
+  const at = successUrl.indexOf("/book/");
+  const base = at > 0 && /^https?:\/\//.test(successUrl) ? successUrl.slice(0, at) : env.companyWebUrl;
+  return `${base}/pay/fake/${sessionId}`;
+}
+
 export const fakeBillingMethods: BillingMethods = {
   async ensurePlanPrice(args) {
     return fakeOnce(`price:${args.idempotencyKey}`, () => {
@@ -177,7 +189,7 @@ export const fakeBillingMethods: BillingMethods = {
   async createSubscriptionCheckout(args) {
     return fakeOnce(`subscription-checkout:${args.idempotencyKey}`, () => {
       const sessionId = fakeId("cs");
-      const url = `${env.companyWebUrl}/pay/fake/${sessionId}`;
+      const url = fakeCheckoutUrl(sessionId, args.successUrl);
       fakeState.sessions.set(sessionId, {
         sessionId,
         status: "open",
@@ -293,7 +305,7 @@ function sessionFromHint(sessionId: string, hint: FakeCheckoutHint): FakeSession
     paymentIntentId: null,
     clientReferenceId: hint.clientReferenceId,
     metadata: { ...hint.metadata },
-    url: `${env.companyWebUrl}/pay/fake/${sessionId}`,
+    url: fakeCheckoutUrl(sessionId, hint.successUrl),
     accountId: hint.accountId,
     priceId: hint.priceId ?? "",
     customerEmail: hint.customerEmail,

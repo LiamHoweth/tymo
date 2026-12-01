@@ -1,8 +1,9 @@
+import { unstable_rethrow } from "next/navigation";
 import type { Metadata } from "next";
 import type { ConnectStatusView } from "@tymo/shared/payments";
-import { requireStaff } from "@tymo/platform/auth";
+import { requireStaff } from "@tymo/platform/auth/remote";
 import { can } from "@tymo/platform/auth/permissions";
-import { getConnectStatus, listPayouts } from "@tymo/company/finance";
+import { getConnectStatus, listPayouts } from "@tymo/company/remote/finance";
 import { ButtonLink } from "@tymo/ui";
 import { Card, EmptyState, PageHeader } from "@/components/staff/Page";
 import { DemoBadge, ExternalLink, OwnerOnlyState, PayoutRow } from "@/components/staff/payments/parts";
@@ -13,6 +14,7 @@ async function connectStatusOrNull(session: Awaited<ReturnType<typeof requireSta
   try {
     return await getConnectStatus(session);
   } catch (err) {
+    unstable_rethrow(err);
     console.error("[payments] connect status unavailable", err);
     return null;
   }

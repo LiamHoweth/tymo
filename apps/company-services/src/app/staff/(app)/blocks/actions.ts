@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { BlockInput, BlockPreview, CreateBlockResult } from "@tymo/shared/types";
-import { requireStaff } from "@tymo/platform/auth";
-import { createBlock, previewBlock, removeBlock } from "@tymo/company/staff";
+import { requireStaff } from "@tymo/platform/auth/remote";
+import { createBlock, previewBlock, removeBlock } from "@tymo/company/remote/staff";
 
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);

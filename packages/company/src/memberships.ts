@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { withSystem, withTenant, type Tx } from "@tymo/db";
 import { auditLog, customers, membershipPlans, memberships, paymentTransactions, tenants, users } from "@tymo/db/schema";
+import { companyUrls } from "@tymo/shared/company-clients";
 import { env, stripeKeyMode } from "@tymo/shared/env";
 import { formatCard } from "@tymo/shared/format";
 import { currencyExponent, formatMoney, intervalLabel, minimumChargeMinor, roundToChargeable } from "@tymo/shared/money";
@@ -277,7 +278,11 @@ function tymoFeePercent(t: TenantRow): number {
 }
 
 function memberPageUrl(slug: string, token: string): string {
-  return `${env.companyWebUrl}/book/${slug}/memberships/m/${token}`;
+  return `${companyUrls(slug).web}/book/${slug}/memberships/m/${token}`;
+}
+
+function membershipsCanceledUrl(slug: string): string {
+  return `${companyUrls(slug).web}/book/${slug}/memberships?canceled=1`;
 }
 
 function errorText(err: unknown): string {
@@ -1046,7 +1051,7 @@ export async function startMembershipCheckout(
       applicationFeePercent: tymoFeePercent(t),
       customerEmail: email,
       successUrl: `${memberPageUrl(t.slug, membership.publicToken)}?session_id={CHECKOUT_SESSION_ID}`,
-      cancelUrl: `${env.companyWebUrl}/book/${t.slug}/memberships?canceled=1`,
+      cancelUrl: membershipsCanceledUrl(t.slug),
       metadata: { tenant_id: t.id, membership_id: membership.id, plan_id: plan.id },
       clientReferenceId: membership.id,
       idempotencyKey: `membership-checkout-${membership.id}`,
@@ -1243,6 +1248,12 @@ export async function createMembershipPortalUrl(
 }
 
 /** Membership, facility and plan behind a fake checkout session (system lookup by the globally unique session id). */
+/** The facility slug a fake checkout session belongs to, or null (company API tenant check). */
+export async function fakeCheckoutTenantSlug(sessionId: string): Promise<string | null> {
+  if (!looksLikeSessionId(sessionId)) return null;
+  return (await membershipBySession(sessionId))?.t.slug ?? null;
+}
+
 async function membershipBySession(sessionId: string) {
   return withSystem(async (tx) => {
     const [row] = await tx
@@ -1269,7 +1280,7 @@ export async function getFakeCheckout(sessionId: string): Promise<FakeCheckoutVi
     planName: row.plan.name,
     priceLabel: planPriceLabel(row.m.priceCents, row.m.currency, row.m.interval, row.m.intervalCount),
     email: row.customer.email,
-    cancelUrl: `${env.companyWebUrl}/book/${row.t.slug}/memberships?canceled=1`,
+    cancelUrl: membershipsCanceledUrl(row.t.slug),
   };
 }
 
@@ -1292,7 +1303,7 @@ export async function completeFakeCheckout(
   if (!row) return { ok: false, message: "This checkout has expired. Start again from the membership page." };
   const { m, t, plan, customer } = row;
   const successUrl = `${memberPageUrl(t.slug, m.publicToken)}?session_id=${sessionId}`;
-  const cancelUrl = `${env.companyWebUrl}/book/${t.slug}/memberships?canceled=1`;
+  const cancelUrl = membershipsCanceledUrl(t.slug);
   if (m.status !== "pending") {
     if (m.status === "expired" || m.status === "incomplete_expired") {
       return { ok: false, message: "This checkout has expired. Start again from the membership page." };

@@ -1,6 +1,6 @@
-import { redirect } from "next/navigation";
-import { requireOwner } from "@tymo/platform/auth";
-import { refreshConnectStatus } from "@tymo/platform/payments/connect";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { requireOwner } from "@tymo/platform/auth/remote";
+import { refreshConnectStatus } from "@tymo/company/remote/finance";
 
 /** Stripe onboarding return_url: pull the account status into the facility's flags, then back to Settings. */
 export async function GET(): Promise<Response> {
@@ -9,6 +9,7 @@ export async function GET(): Promise<Response> {
   try {
     await refreshConnectStatus(session.tenantId);
   } catch (err) {
+    unstable_rethrow(err);
     ok = false;
     console.error("[stripe] could not refresh account status", err);
   }

@@ -1,10 +1,10 @@
 import "server-only";
 import { cache } from "react";
-import * as live from "@tymo/company/public";
+import * as live from "@tymo/company/remote/public";
 import { publicPreview } from "@/app/_lib/public-preview";
 
 /**
- * The booking UI's only door to the engine (src/server/booking/public.ts).
+ * The booking UI's only door to the engine (Tymo services, over the company API: @tymo/company/remote/public).
  * Reads are wrapped in React cache() so a layout, page and metadata can ask
  * for the same facility in one request without a second query.
  *

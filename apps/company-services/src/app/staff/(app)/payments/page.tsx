@@ -1,11 +1,12 @@
+import { unstable_rethrow } from "next/navigation";
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { ConnectStatusView, FinanceSummary } from "@tymo/shared/payments";
 import { formatMoney } from "@tymo/shared/money";
-import { requireStaff } from "@tymo/platform/auth";
+import { requireStaff } from "@tymo/platform/auth/remote";
 import { can } from "@tymo/platform/auth/permissions";
-import { getConnectStatus, getFinanceSummary } from "@tymo/company/finance";
+import { getConnectStatus, getFinanceSummary } from "@tymo/company/remote/finance";
 import { ButtonLink, PillLink } from "@tymo/ui";
 import { Card, EmptyState, Notice, PageHeader, SectionTitle } from "@/components/staff/Page";
 import { ChevronRight } from "@/components/staff/icons";
@@ -30,6 +31,7 @@ async function connectStatusOrNull(session: Awaited<ReturnType<typeof requireSta
   try {
     return await getConnectStatus(session);
   } catch (err) {
+    unstable_rethrow(err);
     console.error("[payments] connect status unavailable", err);
     return null;
   }

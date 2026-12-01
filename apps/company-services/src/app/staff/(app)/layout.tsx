@@ -1,8 +1,9 @@
+import { unstable_rethrow } from "next/navigation";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { connection } from "next/server";
-import { requireStaff } from "@tymo/platform/auth";
-import { getApprovalQueue } from "@tymo/company/staff";
+import { requireStaff } from "@tymo/platform/auth/remote";
+import { getApprovalQueue } from "@tymo/company/remote/staff";
 import { StaffProvider } from "@/components/staff/StaffProvider";
 import { StaffShell } from "@/components/staff/StaffShell";
 import { approveRequestAction, signOutAction } from "./actions";
@@ -22,7 +23,8 @@ export default async function StaffAppLayout({ children }: { children: ReactNode
   let waitingCount: number | null = null;
   try {
     waitingCount = (await getApprovalQueue(session)).length;
-  } catch {
+  } catch (err) {
+    unstable_rethrow(err);
     waitingCount = null;
   }
 

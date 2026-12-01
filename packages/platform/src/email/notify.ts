@@ -1,5 +1,6 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
+import { companyUrls } from "@tymo/shared/company-clients";
 import { env } from "@tymo/shared/env";
 import { withTenant, type Tx } from "@tymo/db";
 import { bookings, customers, emailOutbox, resources, tenants, users } from "@tymo/db/schema";
@@ -102,7 +103,7 @@ async function prepare(tx: Tx, tenantId: string, event: NotifyEvent): Promise<Pr
       .where(and(eq(users.id, event.userId), eq(users.tenantId, tenantId)))
       .limit(1);
     if (!user) throw new Error(`user ${event.userId} not found`);
-    const ctx = { appUrl: env.companyServicesUrl, facility, user, url: event.url };
+    const ctx = { appUrl: companyUrls(tenant.slug).staff, facility, user, url: event.url };
     const email = event.kind === "staff_sign_in" ? renderStaffSignIn(ctx) : renderStaffInvite({ ...ctx, invitedByName: event.invitedByName });
     return { ...base, messages: [{ to: user.email, bookingId: null, email }] };
   }
@@ -187,9 +188,10 @@ async function loadBookingContext(tx: Tx, tenantId: string, bookingId: string, f
     .limit(1);
   if (!row) throw new Error(`booking ${bookingId} not found`);
   const b = row.booking;
+  const urls = companyUrls(facility.slug);
   return {
-    appUrl: env.companyWebUrl,
-    staffBaseUrl: env.companyServicesUrl,
+    appUrl: urls.web,
+    staffBaseUrl: urls.staff,
     facility,
     booking: {
       id: b.id,

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { and, eq, gt, isNull } from "drizzle-orm";
 import type { StaffContext, StaffRole } from "@tymo/shared/types";
 import { env } from "@tymo/shared/env";
+import { companyUrls } from "@tymo/shared/company-clients";
 import { withSystem, type Tx } from "@tymo/db";
 import { magicLinks, staffSessions, tenants, users } from "@tymo/db/schema";
 import { notify } from "@tymo/platform/email/notify";
@@ -22,8 +23,10 @@ import {
 
 /**
  * Staff authentication: emailed magic links (15 minutes, single use) and
- * an httpOnly session cookie (30 days). Owned by the auth module.
- * Only sha256 hashes of link and session tokens are stored.
+ * a session token (30 days). Owned by the auth module and run by Tymo
+ * services; company staff apps reach it through the company API
+ * (@tymo/platform/auth/remote) and keep the session token in their own
+ * httpOnly cookie. Only sha256 hashes of link and session tokens are stored.
  */
 export interface StaffSession extends StaffContext {
   email: string;
@@ -33,9 +36,8 @@ export interface StaffSession extends StaffContext {
   tenantName: string;
 }
 
-/** The signed-in staff member, or null. Cached per request. */
-export const getStaffSession = cache(async (): Promise<StaffSession | null> => {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+/** The staff member a raw session token belongs to, or null (expired, unknown or malformed). */
+export async function sessionFromToken(token: string | null | undefined): Promise<StaffSession | null> {
   if (!token || !looksLikeToken(token)) return null;
   const [row] = await withSystem((tx) =>
     tx
@@ -55,6 +57,11 @@ export const getStaffSession = cache(async (): Promise<StaffSession | null> => {
       .limit(1),
   );
   return row ?? null;
+}
+
+/** The signed-in staff member, or null. Cached per request. */
+export const getStaffSession = cache(async (): Promise<StaffSession | null> => {
+  return sessionFromToken((await cookies()).get(SESSION_COOKIE)?.value);
 });
 
 /** Redirects to /staff/login when signed out. */
@@ -71,21 +78,32 @@ export async function requireOwner(): Promise<StaffSession> {
   return session;
 }
 
-/** Always resolves the same way whether or not the email exists (no account enumeration). */
-export async function requestMagicLink(email: string): Promise<void> {
+const covers = (allowed: string[] | undefined, slug: string) =>
+  !allowed || allowed.includes("*") || allowed.includes(slug);
+
+/**
+ * Always resolves the same way whether or not the email exists (no account
+ * enumeration). `tenantSlugs` limits which facilities may send a link (the
+ * calling company credential's tenants); omit it for every facility.
+ */
+export async function requestMagicLink(email: string, opts: { tenantSlugs?: string[] } = {}): Promise<void> {
   const normalized = normalizeEmail(email);
   if (!normalized) return;
-  let members: { id: string; tenantId: string }[] = [];
+  let members: { id: string; tenantId: string; tenantSlug: string }[] = [];
   try {
     members = await withSystem((tx) =>
-      tx.select({ id: users.id, tenantId: users.tenantId }).from(users).where(eq(users.email, normalized)),
+      tx
+        .select({ id: users.id, tenantId: users.tenantId, tenantSlug: tenants.slug })
+        .from(users)
+        .innerJoin(tenants, eq(tenants.id, users.tenantId))
+        .where(eq(users.email, normalized)),
     );
   } catch (err) {
     console.error("[auth] magic link lookup failed", err);
     return;
   }
   // One link per membership; v1 normally has exactly one.
-  for (const member of members) {
+  for (const member of members.filter((m) => covers(opts.tenantSlugs, m.tenantSlug))) {
     try {
       const url = await withSystem((tx) => insertMagicLink(tx, member.id, member.tenantId));
       await notify(member.tenantId, { kind: "staff_sign_in", userId: member.id, url });
@@ -95,23 +113,37 @@ export async function requestMagicLink(email: string): Promise<void> {
   }
 }
 
-/** Verifies the token, creates a session and sets the cookie. */
-export async function consumeMagicLink(
-  token: string,
-): Promise<{ ok: true } | { ok: false; reason: "invalid" | "expired" | "used" }> {
+export type MagicLinkResult =
+  | { ok: true; sessionToken: string; expiresAt: Date; tenantSlug: string }
+  | { ok: false; reason: "invalid" | "expired" | "used" };
+
+/**
+ * Verify a one-time sign-in token and create a session row. Returns the raw
+ * session token for the caller to keep in its own cookie. With
+ * `tenantSlugs`, a link for any other facility counts as invalid and is not
+ * spent.
+ */
+export async function exchangeMagicLink(token: string, opts: { tenantSlugs?: string[] } = {}): Promise<MagicLinkResult> {
   if (!looksLikeToken(token)) return { ok: false, reason: "invalid" };
   const now = new Date();
-  const result = await withSystem(async (tx) => {
-    const [link] = await tx.select().from(magicLinks).where(eq(magicLinks.tokenHash, hashToken(token))).limit(1);
+  return withSystem(async (tx): Promise<MagicLinkResult> => {
+    const [found] = await tx
+      .select({ link: magicLinks, tenantSlug: tenants.slug })
+      .from(magicLinks)
+      .innerJoin(tenants, eq(tenants.id, magicLinks.tenantId))
+      .where(eq(magicLinks.tokenHash, hashToken(token)))
+      .limit(1);
+    if (!found || !covers(opts.tenantSlugs, found.tenantSlug)) return { ok: false, reason: "invalid" };
+    const { link } = found;
     const check = checkMagicLink(link, now);
-    if (check !== "ok") return { ok: false as const, reason: check };
+    if (check !== "ok") return { ok: false, reason: check };
     // Single use: only the request that flips used_at gets a session.
     const claimed = await tx
       .update(magicLinks)
       .set({ usedAt: now })
       .where(and(eq(magicLinks.id, link.id), isNull(magicLinks.usedAt)))
       .returning({ id: magicLinks.id });
-    if (claimed.length === 0) return { ok: false as const, reason: "used" as const };
+    if (claimed.length === 0) return { ok: false, reason: "used" };
     const sessionToken = generateToken();
     const expiresAt = sessionExpiry(now);
     await tx.insert(staffSessions).values({
@@ -120,8 +152,25 @@ export async function consumeMagicLink(
       tokenHash: hashToken(sessionToken),
       expiresAt,
     });
-    return { ok: true as const, sessionToken, expiresAt };
+    return { ok: true, sessionToken, expiresAt, tenantSlug: found.tenantSlug };
   });
+}
+
+/** Delete one session row by its raw token (sign out). Never throws. */
+export async function endSession(token: string | null | undefined): Promise<void> {
+  if (!token || !looksLikeToken(token)) return;
+  try {
+    await withSystem((tx) => tx.delete(staffSessions).where(eq(staffSessions.tokenHash, hashToken(token))));
+  } catch (err) {
+    console.error("[auth] could not delete the session row", err);
+  }
+}
+
+/** Verifies the token, creates a session and sets the cookie. */
+export async function consumeMagicLink(
+  token: string,
+): Promise<{ ok: true } | { ok: false; reason: "invalid" | "expired" | "used" }> {
+  const result = await exchangeMagicLink(token);
   if (!result.ok) return result;
   (await cookies()).set(SESSION_COOKIE, result.sessionToken, sessionCookieOptions(env.isProd, result.expiresAt));
   return { ok: true };
@@ -129,14 +178,7 @@ export async function consumeMagicLink(
 
 export async function signOut(): Promise<void> {
   const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
-  if (token && looksLikeToken(token)) {
-    try {
-      await withSystem((tx) => tx.delete(staffSessions).where(eq(staffSessions.tokenHash, hashToken(token))));
-    } catch (err) {
-      console.error("[auth] could not delete the session row", err);
-    }
-  }
+  await endSession(store.get(SESSION_COOKIE)?.value);
   store.delete(SESSION_COOKIE);
 }
 
@@ -149,8 +191,23 @@ export async function createMagicLinkUrl(userId: string): Promise<string> {
   });
 }
 
+/** The seeded demo account for a role at a demo facility, or null. Demo deployments only. */
+export async function demoUserId(role: StaffRole, tenantSlug = "redbud"): Promise<string | null> {
+  const email = `${role === "staff" ? "staff" : "owner"}@${tenantSlug}.example`;
+  const [row] = await withSystem((tx) =>
+    tx
+      .select({ id: users.id })
+      .from(users)
+      .innerJoin(tenants, eq(tenants.id, users.tenantId))
+      .where(and(eq(users.email, email), eq(tenants.slug, tenantSlug)))
+      .limit(1),
+  );
+  return row?.id ?? null;
+}
+
 async function insertMagicLink(tx: Tx, userId: string, tenantId: string): Promise<string> {
   const token = generateToken();
   await tx.insert(magicLinks).values({ userId, tenantId, tokenHash: hashToken(token), expiresAt: magicLinkExpiry() });
-  return `${env.companyServicesUrl}/staff/auth/${token}`;
+  const [tenant] = await tx.select({ slug: tenants.slug }).from(tenants).where(eq(tenants.id, tenantId)).limit(1);
+  return `${companyUrls(tenant?.slug).staff}/staff/auth/${token}`;
 }

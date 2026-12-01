@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import * as engine from "@tymo/company/memberships";
+import * as engine from "@tymo/company/remote/memberships";
 
 /**
  * The membership pages' door to the engine. Reads are wrapped in React

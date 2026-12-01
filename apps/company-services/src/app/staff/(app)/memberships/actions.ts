@@ -1,9 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import type { FinanceActionResult } from "@tymo/shared/payments";
-import { requireStaff } from "@tymo/platform/auth";
+import { requireStaff } from "@tymo/platform/auth/remote";
 import { can } from "@tymo/platform/auth/permissions";
 import {
   archivePlan,
@@ -12,7 +13,7 @@ import {
   resumeMembership,
   simulateMembershipRenewal,
   updatePlan,
-} from "@tymo/company/memberships";
+} from "@tymo/company/remote/memberships";
 import { parsePlanForm, type PlanFormState } from "@/components/staff/memberships/model";
 import { facilityCurrency } from "../_lib/currency";
 
@@ -29,6 +30,8 @@ function refreshMembers() {
 }
 
 function failed(err: unknown, what: string): FinanceActionResult {
+  // A lapsed session redirects to sign in; let Next handle it.
+  unstable_rethrow(err);
   console.error(`[memberships] ${what} failed`, err);
   return { ok: false, error: "unavailable", message: "Something went wrong on our side. Nothing changed. Try again in a moment." };
 }
