@@ -211,6 +211,25 @@
     return { day: weekdayShort(date), time: `${monthDay(date)} · ${timeIn(iso, zone)} ${zoneShort(zone, iso)}` };
   }
 
+  /** "30 minutes", from a booking's start and end. */
+  function lengthWords(startsAt, endsAt) {
+    const minutes = Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60000);
+    return Number.isFinite(minutes) && minutes > 0 ? `${minutes} minutes` : '30 minutes';
+  }
+
+  /**
+   * Fills a booked demo's details list (With, When, Length). The host's name
+   * arrives only with a booking; without one the With row stays hidden.
+   */
+  function fillFacts(root, prefix, meeting, zone) {
+    const host = typeof meeting.hostName === 'string' ? meeting.hostName.trim() : '';
+    const hostEl = root.querySelector(`[data-${prefix}-host]`);
+    hostEl.textContent = host;
+    hostEl.closest('[data-fact="host"]').hidden = !host;
+    root.querySelector(`[data-${prefix}-when]`).textContent = slotWords(meeting.startsAt, zone);
+    root.querySelector(`[data-${prefix}-length]`).textContent = lengthWords(meeting.startsAt, meeting.endsAt);
+  }
+
   function countWords(count) {
     if (!count) return 'no times';
     return count === 1 ? '1 time open' : `${count} times open`;
@@ -685,14 +704,7 @@
     }
     if (!requestId.value) requestId.value = uuid();
 
-    const picker = createPicker(pickerRoot, {
-      announce,
-      onConfirm: toDetails,
-      onLoad(data) {
-        if (typeof data.hostName !== 'string' || !data.hostName.trim()) return;
-        for (const el of document.querySelectorAll('[data-host-name]')) el.textContent = data.hostName.trim();
-      },
-    });
+    const picker = createPicker(pickerRoot, { announce, onConfirm: toDetails });
 
     function setStatus(text) {
       status.textContent = text;
@@ -741,6 +753,7 @@
       const chip = chipWords(meeting.startsAt, zone);
       slip.querySelector('[data-done-day]').textContent = chip.day;
       slip.querySelector('[data-done-time]').textContent = chip.time;
+      fillFacts(slip, 'done', meeting, zone);
       const meet = slip.querySelector('[data-done-meet]');
       const meetUrl = httpsUrl(meeting.meetUrl);
       if (meetUrl) {
@@ -873,6 +886,8 @@
       find('[data-view-day]').textContent = chip.day;
       find('[data-view-time]').textContent = chip.time;
       find('.meet-chip').classList.toggle('is-off', !live);
+      fillFacts(slip, 'view', meeting, zone);
+      find('[data-view-facts]').hidden = !live;
 
       const title = find('[data-view-title]');
       const words = {

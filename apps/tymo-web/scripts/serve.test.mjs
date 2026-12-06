@@ -82,6 +82,16 @@ test("serves the redesigned pages, styles, photos and font license", async (t) =
   assert.equal((await get(base, "/scripts/serve.mjs")).status, 404);
 });
 
+test("the demo page names the host only after booking", async () => {
+  const site = new URL("../", import.meta.url);
+  const intake = await readFile(new URL("company-intake.html", site), "utf8");
+  const [brief, confirmed] = intake.split('data-pane="done"');
+  assert.doesNotMatch(brief, /<span>With<\/span>|data-host/, "nothing before the confirmation says who the call is with");
+  for (const field of ["data-done-host", "data-done-when", "data-done-length"]) assert.match(confirmed, new RegExp(field), field);
+  const manage = await readFile(new URL("meeting.html", site), "utf8");
+  for (const field of ["data-view-host", "data-view-when", "data-view-length"]) assert.match(manage, new RegExp(field), field);
+});
+
 test("every file the site pages and styles reference is served", async (t) => {
   const base = await startSite(t);
   const site = new URL("../", import.meta.url);
@@ -200,7 +210,7 @@ test("books, reads, moves and cancels a demo end to end on the fake calendar", a
   const read = await (await get(base, `/api/meetings/${token}`)).json();
   assert.deepEqual(read.meeting, {
     startsAt: open[0], endsAt: meeting.endsAt, timeZone: "America/New_York", status: "booked",
-    meetUrl: "https://meet.google.com/fak-emee-tng", business: "Example Fieldhouse", name: "Avery Tester",
+    meetUrl: "https://meet.google.com/fak-emee-tng", business: "Example Fieldhouse", name: "Avery Tester", hostName: null,
   });
   const after = (await (await get(base, "/api/meetings/slots")).json()).days.flatMap((day) => day.slots);
   assert.ok(!after.includes(open[0]), "the booked time leaves the list");

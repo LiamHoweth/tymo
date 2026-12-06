@@ -101,7 +101,7 @@ have it.
 | `GOOGLE_SA_PRIVATE_KEY` | both | | | | Secret. The JSON key's `private_key`, set with `--stdin`; escaped `\n` is accepted |
 | `TYMO_MEETING_HOST_EMAIL` | both | | | | The Workspace user the calls are with (for example `calls@your-domain`). Impersonated; organizer of every event |
 | `TYMO_MEETING_CALENDAR_ID` | optional | | | | Defaults to the host's `primary` calendar |
-| `TYMO_MEETING_HOST_NAME` | both | | | | Shown on the demo page. Kept out of source because the repo is public |
+| `TYMO_MEETING_HOST_NAME` | both | | | | The host's full name. Shown only after booking, on the confirmation and the manage page ("With …"); never with open times. Kept out of source because the repo is public |
 | `TYMO_MEETING_TIME_ZONE`, `TYMO_MEETING_HOURS` | both | | | | Host zone and working hours, for example `America/Chicago` and `mon-fri 09:00-17:00` (groups allowed: `mon-thu 09:00-17:00, fri 09:00-12:00`) |
 | `TYMO_MEETING_MINUTES`, `TYMO_MEETING_BUFFER`, `TYMO_MEETING_MAX_PER_DAY`, `TYMO_MEETING_NOTICE_HOURS`, `TYMO_MEETING_WINDOW_DAYS` | both | | | | Call length, buffer around busy times (minutes), calls per day, minimum notice (hours), days ahead. Planned defaults `30`, `15`, `6`, `12`, `30` |
 | `TYMO_API_CLIENTS` | | both | | | JSON list of company credentials (hashes only). Managed by `issue-company-key.mjs` |

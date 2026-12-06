@@ -161,7 +161,12 @@ details.more .intake-fields { padding: .3rem 0 1.1rem; }
 .meet-chip-time { font-size: 1rem; font-variant-numeric: tabular-nums; }
 .meet-chip.is-off b, .meet-chip.is-off div span:first-child { color: #6b767d; }
 .meet-chip.is-off .meet-chip-time { text-decoration: line-through; text-decoration-color: #908d84; }
+.meeting-facts { list-style: none; margin: 0; padding: 0; border-top: 1px solid #78818a; }
+.meeting-facts li { display: flex; justify-content: space-between; gap: 1rem; padding: .75rem 0; border-bottom: 1px solid #cdc8be; font-size: .95rem; }
+.meeting-facts li span:first-child { flex: none; color: #53606a; }
+.meeting-facts li span:last-child { font-weight: 600; text-align: right; }
 .meet-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; border-top: 1px solid #78818a; border-bottom: 1px solid #cdc8be; }
+.meeting-facts:not([hidden]) + .meet-row { border-top: 0; }
 .meet-row div { min-width: 0; }
 .meet-row small { display: block; color: #53606a; font-size: .8rem; }
 .meet-row a { display: inline-flex; align-items: center; min-height: 44px; color: #152334; font-weight: 600; overflow-wrap: anywhere; text-decoration-color: #a47646; text-underline-offset: .3em; }

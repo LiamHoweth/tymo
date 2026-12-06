@@ -124,8 +124,11 @@ function eventDescription(booking, manageLink) {
   ].join("\n");
 }
 
-/** What the manage page may show about a booking. */
-const publicMeeting = (meeting) => ({
+/**
+ * What the manage page may show about a booking. The host's name is only ever
+ * sent with a booking (here and in the booking response), never with open times.
+ */
+const publicMeeting = (meeting, hostName = null) => ({
   startsAt: meeting.startsAt,
   endsAt: meeting.endsAt,
   timeZone: meeting.timeZone,
@@ -133,6 +136,7 @@ const publicMeeting = (meeting) => ({
   meetUrl: meeting.meetUrl,
   business: meeting.business,
   name: meeting.name,
+  hostName,
 });
 
 /**
@@ -174,6 +178,7 @@ export function createMeetingHandler({
   const inflight = new Map();
   let engineLoad;
   const slotEngine = async () => engine ?? (await (engineLoad ??= import("./meeting-slots.mjs")));
+  const shown = (meeting) => publicMeeting(meeting, config?.hostName ?? null);
 
   const dayStart = (date) => DateTime.fromISO(date, { zone: config.timeZone }).startOf("day");
   const buffered = (start, end) => ({
@@ -204,10 +209,10 @@ export function createMeetingHandler({
     const result = generateSlots({
       config, from, days, now: now(), busy: [...calendarBusy, ...own.busy], bookedPerDay: own.bookedPerDay,
     });
+    // No host name here: who the call is with shows only after booking.
     return {
       timeZone: result.timeZone,
       minutes: result.minutes,
-      hostName: config.hostName ?? null,
       firstDate: result.firstDate,
       lastDate: result.lastDate,
       days: result.days,
@@ -356,7 +361,10 @@ export function createMeetingHandler({
       slotsCache.clear();
     }
 
-    const body = { ok: true, meeting: { startsAt, endsAt, timeZone: booking.timeZone, meetUrl: event.meetUrl, manageUrl } };
+    const body = {
+      ok: true,
+      meeting: { startsAt, endsAt, timeZone: booking.timeZone, meetUrl: event.meetUrl, manageUrl, hostName: config.hostName ?? null },
+    };
     remember(id, body);
     // The team email goes once, after the booking is confirmed. It never delays or fails the response.
     void emailAndRecord(store, notify, {
@@ -506,7 +514,7 @@ export function createMeetingHandler({
   }
 
   async function cancelBooking(meeting, tokenHash) {
-    if (meeting.status === "cancelled") return publicMeeting(meeting);
+    if (meeting.status === "cancelled") return shown(meeting);
     if (meeting.status !== "booked") {
       throw new MeetingError(409, "not_booked", "This demo isn’t booked, so there’s nothing to cancel.");
     }
@@ -518,7 +526,7 @@ export function createMeetingHandler({
     }
     await store.cancelMeeting(tokenHash);
     slotsCache.clear();
-    return { ...publicMeeting(meeting), status: "cancelled" };
+    return { ...shown(meeting), status: "cancelled" };
   }
 
   async function moveBooking(meeting, tokenHash, form) {
@@ -527,7 +535,7 @@ export function createMeetingHandler({
     }
     const startsAt = parseInstant(form.get("slot_start"));
     if (!startsAt) throw new MeetingError(400, "invalid", "Pick a new time for your demo.");
-    if (Date.parse(startsAt) === Date.parse(meeting.startsAt)) return publicMeeting(meeting);
+    if (Date.parse(startsAt) === Date.parse(meeting.startsAt)) return shown(meeting);
     const { slotEnd } = await slotEngine();
     const date = await assertOnGrid(startsAt);
     const endsAt = slotEnd(config, startsAt);
@@ -567,7 +575,7 @@ export function createMeetingHandler({
         console.warn("[meetings] Could not save a moved demo's new Meet link.");
       }
     }
-    return { ...publicMeeting(meeting), startsAt, endsAt, meetUrl };
+    return { ...shown(meeting), startsAt, endsAt, meetUrl };
   }
 
   async function handleManage(request, response, token) {
@@ -581,7 +589,7 @@ export function createMeetingHandler({
       try {
         const meeting = valid ? await store.meetingByTokenHash(sha256(token)) : null;
         if (!meeting) sendJson(response, 404, { ok: false, code: "not_found", message: messages.notFound }, {}, head);
-        else sendJson(response, 200, { ok: true, meeting: publicMeeting(meeting) }, {}, head);
+        else sendJson(response, 200, { ok: true, meeting: shown(meeting) }, {}, head);
       } catch {
         console.warn("[meetings] Could not load a booking.");
         sendJson(response, 503, { ok: false, code: "unavailable", message: messages.unavailable }, {}, head);

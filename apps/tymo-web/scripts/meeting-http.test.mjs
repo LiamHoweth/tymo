@@ -154,13 +154,13 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 const taken = { ok: false, code: "slot_taken", message: "That time was just booked. Pick another." };
 
-test("lists open times with the host's name, one calendar call per range per minute", async (t) => {
+test("lists open times without the host's name, one calendar call per range per minute", async (t) => {
   const { base, provider, clock } = await listen(t, { provider: fakeProvider({ busy: [{ start: secondSlot, end: thirdSlot }] }) });
   const response = await fetch(`${base}/api/meetings/slots?from=2026-12-07&days=2`);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store");
   assert.deepEqual(await response.json(), {
-    ok: true, timeZone: "UTC", minutes: 30, hostName: "Example Host", firstDate: "2026-12-07", lastDate: "2026-12-16",
+    ok: true, timeZone: "UTC", minutes: 30, firstDate: "2026-12-07", lastDate: "2026-12-16",
     days: [
       { date: "2026-12-07", slots: [firstSlot, thirdSlot] },
       { date: "2026-12-08", slots: ["2026-12-08T15:00:00.000Z", "2026-12-08T15:30:00.000Z", "2026-12-08T16:00:00.000Z"] },
@@ -213,7 +213,7 @@ test("books a slot: holds it, re-checks the calendar, creates the event, confirm
     ok: true,
     meeting: {
       startsAt: firstSlot, endsAt: secondSlot, timeZone: "America/New_York",
-      meetUrl: "https://meet.google.com/abc-defg-hij", manageUrl: `/meeting/${token}`,
+      meetUrl: "https://meet.google.com/abc-defg-hij", manageUrl: `/meeting/${token}`, hostName: "Example Host",
     },
   });
 
@@ -453,7 +453,7 @@ test("the manage link reads, moves and cancels a booking", async (t) => {
     ok: true,
     meeting: {
       startsAt: firstSlot, endsAt: secondSlot, timeZone: "America/New_York", status: "booked",
-      meetUrl: "https://meet.google.com/abc-defg-hij", business: "Example Fieldhouse", name: "Avery Tester",
+      meetUrl: "https://meet.google.com/abc-defg-hij", business: "Example Fieldhouse", name: "Avery Tester", hostName: "Example Host",
     },
   });
   for (const path of [`/api/meetings/${"A".repeat(43)}`, "/api/meetings/short", `/api/meetings/${token}x`]) {
@@ -474,7 +474,7 @@ test("the manage link reads, moves and cancels a booking", async (t) => {
   assert.equal(moved.status, 200);
   assert.deepEqual((await moved.json()).meeting, {
     startsAt: secondSlot, endsAt: thirdSlot, timeZone: "America/New_York", status: "booked",
-    meetUrl: "https://meet.google.com/abc-defg-hij", business: "Example Fieldhouse", name: "Avery Tester",
+    meetUrl: "https://meet.google.com/abc-defg-hij", business: "Example Fieldhouse", name: "Avery Tester", hostName: "Example Host",
   });
   assert.deepEqual(provider.calls.moveEvent, [{ eventId: requestId.replace(/-/g, ""), startsAt: secondSlot, endsAt: thirdSlot }]);
   provider.busy.length = 0;
