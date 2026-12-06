@@ -6,14 +6,15 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 /** Starts serve.mjs on a free port without a database or email settings. */
-async function startSite(t) {
+async function startSite(t, extraEnv = {}) {
   const env = { ...process.env, NODE_ENV: "development" };
   for (const name of [
     "TYMO_LEADS_DATABASE_URL", "RAILWAY_ENVIRONMENT_ID", "TYMO_ADMIN_USER", "TYMO_ADMIN_PASSWORD", "SESSION_SECRET",
-    "TYMO_QUOTE_NOTIFY_TO", "RESEND_API_KEY",
+    "TYMO_QUOTE_NOTIFY_TO", "RESEND_API_KEY", "CLARITY_PROJECT_ID",
   ]) {
     delete env[name];
   }
+  Object.assign(env, extraEnv);
   const server = spawn(process.execPath, [fileURLToPath(new URL("./serve.mjs", import.meta.url)), "0", "127.0.0.1"], {
     env, stdio: ["ignore", "pipe", "inherit"],
   });
@@ -149,4 +150,22 @@ test("routes /api/intake and keeps /api/quote and /api/health", async (t) => {
   });
   assert.equal(quote.status, 503);
   assert.equal((await get(base, "/api/health")).status, 503);
+});
+
+test("adds Clarity to every page only when CLARITY_PROJECT_ID is set", async (t) => {
+  const off = await startSite(t);
+  for (const path of ["/", "/company-intake.html", "/faq.html"]) {
+    assert.ok(!(await (await get(off, path)).text()).includes("clarity.ms"), `${path} without an id`);
+  }
+
+  const on = await startSite(t, { CLARITY_PROJECT_ID: "abc123xyz9" });
+  for (const path of ["/", "/company-intake.html", "/company-intake.html?intake=sent", "/faq.html"]) {
+    const response = await get(on, path);
+    const html = await response.text();
+    assert.match(html, /"script","abc123xyz9"\);<\/script><\/head>/, path);
+    assert.equal(Number(response.headers.get("content-length")), Buffer.byteLength(html), `${path} length`);
+  }
+  assert.match(await (await get(on, "/company-intake.html")).text(), /name="_request_id" value="[\da-f-]{36}"/, "retry id still filled");
+  assert.ok(!(await (await get(on, "/style.css")).text()).includes("clarity.ms"), "stylesheets untouched");
+  assert.ok(!(await (await get(on, "/admin/login")).text()).includes("clarity.ms"), "admin never recorded");
 });

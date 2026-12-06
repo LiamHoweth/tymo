@@ -9,5 +9,6 @@ requests: company intakes (demo requests) and quote requests.
 - `POST /api/quote` still accepts the older quote form fields, although the redesigned site no longer shows that form.
 - Both save to the `tymo_quote_requests` table in the database configured by `TYMO_LEADS_DATABASE_URL` (`kind` is `company_intake` or `quote`). Each new request is emailed to `TYMO_QUOTE_NOTIFY_TO` when `RESEND_API_KEY` and `EMAIL_FROM` are set (`scripts/quote-notify.mjs`), and the outcome is recorded on the request.
 - `/admin` is a read-only list of website requests for signed-in staff, with a page per request. Locally sign in with `admin1` / `admin1`. Production needs `TYMO_ADMIN_USER`, `TYMO_ADMIN_PASSWORD` and `SESSION_SECRET`, or admin sign-in stays off.
+- Session recording: when `CLARITY_PROJECT_ID` is set, the server adds Microsoft Clarity's tracking code to every public page (`scripts/clarity.mjs`). Admin pages never get it, and Clarity masks everything typed into form fields. Unset, nothing is recorded.
 - Run `npm run start -w @tymo/tymo-web` from the repository root on Railway. The server uses `PORT` and reports database readiness at `/api/health`.
 - For deployment and operator access, see [the deployment guide](../../docs/DEPLOY.md).

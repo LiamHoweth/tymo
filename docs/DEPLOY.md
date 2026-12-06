@@ -47,6 +47,7 @@ in Railway variables. `.env.example` lists their names for local development.
 | `PAYMENTS_MODE`, `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `TYMO_FEE_BPS` | Payments (fake when unset) |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Email delivery (outbox only when unset). The marketing service needs both to send request emails; `EMAIL_FROM` must be on a domain verified in Resend |
 | `TYMO_QUOTE_NOTIFY_TO` | Marketing service only. Comma-separated inboxes that get one clean email per new website request, with replies going to the requester |
+| `CLARITY_PROJECT_ID` | Marketing service only. Microsoft Clarity project id (Clarity → Settings → Overview); adds session recording to the public pages, never `/admin`. Unset means no recording. Not a secret |
 | `TYMO_SEED_DEMO=1` | Tymo services, demo only: seed Redbud into an empty database |
 | `TYMO_DEMO=1` | Private demo staff service only: one-tap sign-in to fictional accounts |
 | `TYMO_PUBLIC_PREVIEW=1` | Company website only. Keep sample fields, prices and availability visible and disable checkout |
