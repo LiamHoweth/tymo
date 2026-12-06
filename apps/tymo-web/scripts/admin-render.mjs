@@ -74,16 +74,42 @@ export function notesPreview(message, limit = 120) {
 }
 
 /**
- * "demo" for a company intake sent from "Book a demo", "quote" for the quote
- * form. A missing or unknown kind is a quote: rows saved before kinds existed.
+ * "meeting" for a demo booked with the scheduler, "demo" for a company
+ * intake sent from the old "Book a demo" form, "quote" for the quote form.
+ * A missing or unknown kind is a quote: rows saved before kinds existed.
  */
 export function requestType(row) {
+  if (row?.kind === "demo_meeting") return "meeting";
   return row?.kind === "company_intake" ? "demo" : "quote";
 }
 
-const typeNames = { demo: "Demo request", quote: "Quote request" };
+const typeNames = { meeting: "Demo booked", demo: "Demo request", quote: "Quote request" };
 const typeLabel = (row) => typeNames[requestType(row)];
-const isDemo = (row) => requestType(row) === "demo";
+const isMeeting = (row) => requestType(row) === "meeting";
+/** Booked demos and demo requests both carry the intake's answers and no phone. */
+const isDemo = (row) => requestType(row) !== "quote";
+
+/**
+ * A booked demo's state, for people: a status word, a tone for its square
+ * marker, and one sentence. Reads meeting_status.
+ */
+export function meetingStatus(row) {
+  switch (row.meeting_status) {
+    case "booked":
+      return { label: "Booked", tone: "ok", detail: "On the host's Google Calendar, with the invite sent." };
+    case "holding":
+      return { label: "Booking in progress", tone: "warn", detail: "The time is held while Google Calendar confirms it." };
+    case "cancelled":
+      return { label: "Cancelled", tone: "muted", detail: "Cancelled from the booking's manage page. The time is open again." };
+    case "failed":
+      return { label: "Didn't go through", tone: "danger", detail: "Google Calendar couldn't confirm it, so the time was freed and nothing was sent." };
+    default:
+      return { label: "Unknown", tone: "muted", detail: "This booking has no recorded state." };
+  }
+}
+
+/** "Tue, Dec 8 · 2:00 PM CT": when a booked demo starts, in Central time. */
+const meetingTime = (row, options) => formatReceived(row.meeting_starts_at, options);
 
 /** The intake's questions, in the order and words the form asks them. The first two are required there. */
 const intakeQuestions = [
@@ -126,6 +152,9 @@ const selectHref = (row, type) => `/admin?${type ? `type=${type}&` : ""}request=
  * records after each request.
  */
 export function emailStatus(row) {
+  if (!row.email_status && isMeeting(row) && row.meeting_status !== "booked") {
+    return { label: "Not sent", tone: "muted", detail: "Only confirmed bookings are emailed to the team." };
+  }
   const at = row.email_at ? formatReceived(row.email_at) : null;
   const to = row.email_to || null;
   switch (row.email_status) {
@@ -264,7 +293,7 @@ h1{font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.01em;overflo
 .pick-email{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
 .pick-email .status{font-weight:500}
 .kind{display:block;font-size:11px;line-height:16px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-.kind-demo{color:var(--text)}
+.kind-demo,.kind-meeting{color:var(--text)}
 .card .kind{padding-top:12px}
 .filter{margin-bottom:16px}
 .filter ul{display:flex;border:1px solid var(--line);background:var(--card)}
@@ -401,7 +430,11 @@ function requestCards(rows, now) {
     return html`
 <li class="card"><p class="${kindClass(row)}">${typeLabel(row)}</p><a class="row-link" href="${requestHref(row)}">${row.name}</a>
 <dl class="lines">
-<dt>Received</dt><dd>${receivedText(row.created_at, { now })}</dd>
+${isMeeting(row)
+    ? html`<dt>Meeting</dt><dd>${receivedText(row.meeting_starts_at, { now })}</dd>
+<dt>Status</dt><dd>${statusMark(meetingStatus(row))}</dd>
+${row.meet_url ? html`<dt class="tap-label">Meet</dt><dd class="contact">${meetLink(row)}</dd>` : ""}`
+    : html`<dt>Received</dt><dd>${receivedText(row.created_at, { now })}</dd>`}
 <dt>Business</dt><dd><span class="strong">${row.business}</span>${demo ? "" : html`<span class="sub">${row.business_type}</span>`}</dd>
 <dt class="tap-label">Contact</dt><dd class="contact">${contactLines(row)}</dd>
 ${demo
@@ -415,6 +448,14 @@ ${demo
 
 function detailItem(label, value, className = "") {
   return html`<div><dt>${label}</dt><dd${raw(className ? ` class="${className}"` : "")}>${value}</dd></div>`;
+}
+
+/** The Meet link, shown as its address; only https://meet.google.com links are made clickable. */
+function meetLink(row) {
+  const url = String(row.meet_url ?? "");
+  return /^https:\/\/meet\.google\.com\//.test(url)
+    ? html`<a class="tap link" href="${url}" rel="external noreferrer">${url}</a>`
+    : html`<span>${url}</span>`;
 }
 
 const emailItem = (row) => detailItem("Email", html`<a class="tap link" href="mailto:${row.email}">${row.email}</a>`, "has-tap");
@@ -433,7 +474,12 @@ function websiteItem(row) {
 
 /** One block per question the visitor answered. Blank optional answers are left out. */
 function answerBlocks(row) {
-  return intakeQuestions
+  const questions = isMeeting(row)
+    ? intakeQuestions.map((question) => (question.key === "offerings"
+      ? { ...question, label: "What do people book with you?" }
+      : { ...question, required: false }))
+    : intakeQuestions;
+  return questions
     .filter(({ key, required }) => required || !isBlank(row[key]))
     .map(({ key, label }) => html`<div class="answer"><h4 class="answer-label">${label}</h4>${
       isBlank(row[key]) ? html`<p>${noAnswer}</p>` : html`<p class="notes-full">${row[key]}</p>`
@@ -449,7 +495,17 @@ function requestSections(row) {
   const status = emailStatus(row);
   const email = html`<div class="section"><h3 class="section-label">Email to the team</h3>${statusMark(status)}<p class="email-detail">${status.detail}</p></div>`;
   if (isDemo(row)) {
-    return html`<div class="section"><h3 class="section-label">Answers</h3>${answerBlocks(row)}</div>
+    const meeting = isMeeting(row) ? meetingStatus(row) : null;
+    const meetingSection = meeting
+      ? html`<div class="section"><h3 class="section-label">Meeting</h3><dl class="details">
+${detailItem("When", formatReceived(row.meeting_starts_at, { withYear: true }))}
+${detailItem("Status", html`${statusMark(meeting)}<p class="email-detail">${meeting.detail}</p>`)}
+${row.meet_url ? detailItem("Google Meet", meetLink(row), "has-tap") : detailItem("Google Meet", "No Meet link", "muted")}
+${row.meeting_time_zone ? detailItem("Their time zone", row.meeting_time_zone) : ""}
+</dl></div>
+`
+      : "";
+    return html`${meetingSection}<div class="section"><h3 class="section-label">Answers</h3>${answerBlocks(row)}</div>
 ${email}
 <div class="section"><h3 class="section-label">Contact</h3><dl class="details">
 ${detailItem("Name", row.name)}
@@ -494,8 +550,8 @@ function requestInbox(rows, selected, now, type) {
     return html`
 <li><a class="pick" href="${selectHref(row, type)}"${raw(current ? ' aria-current="true"' : "")}>
 <span class="${kindClass(row)}">${typeLabel(row)}</span>
-<span class="pick-top"><span class="pick-name">${row.name}</span><span class="pick-time">${formatReceived(row.created_at, { now })}</span></span>
-<span class="pick-sub">${demo ? row.business : html`${row.business} · ${row.business_type}`}</span>
+<span class="pick-top"><span class="pick-name">${row.name}</span><span class="pick-time">${isMeeting(row) ? meetingTime(row, { now }) : formatReceived(row.created_at, { now })}</span></span>
+<span class="pick-sub">${isMeeting(row) ? html`${row.business} · ${meetingStatus(row).label}` : demo ? row.business : html`${row.business} · ${row.business_type}`}</span>
 <span class="pick-notes">${demo ? notesPreview(row.offerings, 90) ?? noAnswer : notesPreview(row.message, 90) ?? noNotes}</span>
 <span class="pick-email">Team email ${statusMark(emailStatus(row))}</span>
 </a></li>`;
@@ -513,9 +569,24 @@ ${requestSections(selected)}
 
 const typeFilters = [
   { type: null, label: "All", href: "/admin" },
+  { type: "meeting", label: "Upcoming demos", href: "/admin?type=meeting" },
   { type: "demo", label: "Demo requests", href: "/admin?type=demo" },
   { type: "quote", label: "Quote requests", href: "/admin?type=quote" },
 ];
+/** Each filter's words: its page title, one row's noun, and its empty state. */
+const filterWords = {
+  meeting: { title: "Upcoming demos", noun: "upcoming demo", plural: "upcoming demos", empty: "Demos booked from the Tymo website show up here until they start." },
+  demo: { title: "Demo requests", noun: "demo request", plural: "demo requests", empty: "Demo requests sent from the Tymo website show up here." },
+  quote: { title: "Quote requests", noun: "quote request", plural: "quote requests", empty: "Quote requests sent from the Tymo website show up here." },
+};
+
+/** ?type=meeting: booked demos that haven't started, soonest first. Other types: rows of that type, newest first. */
+function filterRows(rows, type, now) {
+  if (type !== "meeting") return rows.filter((row) => requestType(row) === type);
+  return rows
+    .filter((row) => isMeeting(row) && row.meeting_status === "booked" && new Date(row.meeting_starts_at) >= now)
+    .sort((a, b) => new Date(a.meeting_starts_at) - new Date(b.meeting_starts_at));
+}
 
 function typeFilter(type) {
   return html`<nav class="filter" aria-label="Request type"><ul>${typeFilters.map((filter) => html`<li><a class="filter-link" href="${filter.href}"${
@@ -523,16 +594,16 @@ function typeFilter(type) {
   }>${filter.label}</a></li>`)}</ul></nav>`;
 }
 
-/** "1 request", "3 demo requests". */
+/** "1 request", "3 demo requests", "2 upcoming demos". */
 function countText(count, type) {
-  const noun = type ? typeNames[type].toLowerCase() : "request";
+  const noun = type ? filterWords[type].noun : "request";
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 /**
  * problem: "unconnected" when there is no database, "error" when it couldn't be read.
  * selected: the request shown beside the list (defaults to the newest shown); missing: the asked-for one wasn't found.
- * type: "demo" or "quote" lists only that type of request; null lists every request.
+ * type: "meeting" lists upcoming booked demos, "demo" or "quote" only that type of request; null lists every request.
  */
 export function renderListPage({
   user,
@@ -544,7 +615,7 @@ export function renderListPage({
   missing = false,
   type = null,
 }) {
-  const listType = type === "demo" || type === "quote" ? type : null;
+  const listType = Object.hasOwn(filterWords, type ?? "") ? type : null;
   let content;
   if (problem === "unconnected") {
     content = notConnected;
@@ -556,8 +627,8 @@ export function renderListPage({
       body: "Demo requests and quote requests sent from the Tymo website show up here.",
     });
   } else {
-    const shown = listType ? rows.filter((row) => requestType(row) === listType) : rows;
-    const plural = listType ? `${typeNames[listType].toLowerCase()}s` : "requests";
+    const shown = listType ? filterRows(rows, listType, now) : rows;
+    const plural = listType ? filterWords[listType].plural : "requests";
     const notFound = missing
       ? html`<div class="note" role="status">That request wasn't found, so the newest one is open.</div>`
       : "";
@@ -566,7 +637,7 @@ export function renderListPage({
         title: `No ${plural}`,
         body: truncated
           ? `None of the newest ${rows.length} requests are ${plural}.`
-          : `${typeNames[listType]}s sent from the Tymo website show up here.`,
+          : filterWords[listType].empty,
       })}`;
     } else {
       let count = html`<p class="count">${countText(shown.length, listType)}</p>`;
@@ -581,12 +652,12 @@ export function renderListPage({
   }
 
   return page({
-    title: listType ? `${typeNames[listType]}s` : "Website requests",
+    title: listType ? filterWords[listType].title : "Website requests",
     user,
     // The filter links mark the exact list; the nav link marks the section.
     current: listType ? "true" : "page",
     body: html`<div class="frame">
-<header class="page-head"><h1>Website requests</h1><p class="lede">Sent from the Tymo website: demo requests and quote requests. Times are Central (CT).</p></header>
+<header class="page-head"><h1>Website requests</h1><p class="lede">Sent from the Tymo website: booked demos, demo requests and quote requests. Times are Central (CT).</p></header>
 ${content}
 </div>`,
   });

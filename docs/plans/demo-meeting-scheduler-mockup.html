@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: Book a demo · Tymo</title>
+<link rel="stylesheet" href="../../apps/tymo-web/fonts.css">
+<link rel="stylesheet" href="../../apps/tymo-web/style.css">
+<link rel="stylesheet" href="../../apps/tymo-web/pages.css">
+<style>
+.mock-note { background:#ead2ad; color:#152334; font:600 .8rem/1.4 "DM Sans"; text-align:center; padding:.45rem 1rem; }
+.sched { grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr); }
+.brief .page-kicker { display:flex; gap:.6rem; align-items:center; }
+.brief .page-kicker::before { content:""; width:1.6rem; height:2px; background:#785735; }
+.brief h1 { margin-bottom:1.1rem; }
+.facts { list-style:none; margin:1.6rem 0 0; padding:0; border-top:1px solid #78818a; max-width:24rem; }
+.facts li { display:flex; justify-content:space-between; gap:1rem; padding:.75rem 0; border-bottom:1px solid #cdc8be; font-size:.95rem; }
+.facts li span:first-child { color:#53606a; }
+.facts li span:last-child { font-weight:600; }
+.cover { margin:2.2rem 0 0; padding:0; list-style:none; counter-reset:c; max-width:24rem; }
+.cover li { counter-increment:c; display:grid; grid-template-columns:2.4rem 1fr; padding:.55rem 0; color:#4f5c65; font-size:.95rem; }
+.cover li::before { content:counter(c, decimal-leading-zero); font:500 .8rem/1.9 ui-monospace,monospace; color:#785735; letter-spacing:.06em; }
+.slip { background:#fffdf8; border:1px solid #ccc8be; border-radius:.35rem; padding:clamp(1.1rem,2.4vw,2rem); }
+.steps { display:grid; grid-template-columns:repeat(3,1fr); gap:.8rem; margin:0 0 1.6rem; padding:0; list-style:none; }
+.steps li { border-top:2px solid #ccc8be; padding-top:.55rem; font-size:.82rem; color:#6b767d; font-weight:600; }
+.steps li b { font:500 .78rem ui-monospace,monospace; letter-spacing:.06em; margin-right:.45rem; color:inherit; }
+.steps li[aria-current] { border-color:#152334; color:#152334; }
+.steps li.done { border-color:#825e36; color:#825e36; }
+.pick { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:clamp(1.2rem,3vw,2.4rem); }
+.month { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:1rem; }
+.month h2 { margin:0; font:400 clamp(1.6rem,2.4vw,2.1rem)/1.1 Georgia,serif; letter-spacing:-.05em; }
+.month h2 em { color:#825e36; }
+.nav { display:flex; gap:.3rem; }
+.nav button { width:44px; height:44px; border:1px solid #ccc8be; background:none; border-radius:50%; color:#152334; font-size:1.1rem; cursor:pointer; }
+.nav button:hover { border-color:#152334; }
+.grid { display:grid; grid-template-columns:repeat(7,1fr); text-align:center; row-gap:.25rem; }
+.grid .dow { font-size:.72rem; font-weight:600; letter-spacing:.08em; color:#6b767d; padding-bottom:.5rem; text-transform:uppercase; }
+.day { position:relative; height:44px; width:44px; justify-self:center; border:0; border-radius:50%; background:none; font:500 .98rem "DM Sans"; font-variant-numeric:tabular-nums; color:#a3a8a8; cursor:default; }
+.day.open { color:#152334; font-weight:700; cursor:pointer; }
+.day.open::after { content:""; position:absolute; left:50%; bottom:5px; width:4px; height:4px; margin-left:-2px; border-radius:50%; background:#a47646; }
+.day.open:hover { background:#f1ece0; }
+.day.today { box-shadow:inset 0 0 0 1px #908d84; }
+.day[aria-selected=true] { background:#152334; color:#fffaf3; box-shadow:0 0 0 3px #ead2ad80; }
+.day[aria-selected=true]::after { background:#ead2ad; }
+.tz { margin-top:1.2rem; padding-top:.8rem; border-top:1px solid #e1ddd3; font-size:.85rem; color:#53606a; display:flex; justify-content:space-between; gap:.5rem; }
+.tz a { color:#152334; font-weight:600; text-decoration-color:#ead2ad; text-underline-offset:.3em; }
+.slots-head { padding-bottom:.8rem; margin-bottom:.6rem; border-bottom:1px solid #748086; display:flex; justify-content:space-between; align-items:baseline; gap:.5rem; }
+.slots-head strong { font:400 1.25rem/1.2 Georgia,serif; letter-spacing:-.03em; }
+.status { font-size:.8rem; font-weight:600; color:#376046; white-space:nowrap; }
+.status::before { content:""; display:inline-block; width:.45rem; height:.45rem; margin-right:.4rem; border-radius:50%; background:#427653; }
+.slots { display:grid; gap:.45rem; max-height:22rem; overflow:auto; padding:.15rem; }
+.slot { display:flex; gap:.45rem; }
+.slot button { min-height:46px; border-radius:.3rem; font:600 .98rem "DM Sans"; font-variant-numeric:tabular-nums; cursor:pointer; }
+.slot .time { flex:1; white-space:nowrap; border:1px solid #bdb8ad; background:none; color:#152334; transition:flex-basis .18s, background-color .16s; }
+.slot .time:hover { border-color:#152334; }
+.slot .go { display:none; flex:1; border:0; background:#152334; color:#fff9ee; }
+.slot .go:hover { background:#314456; }
+.slot.on .time { flex:1; background:#f1ece0; border-color:#825e36; }
+.slot.on .go { display:block; animation:rise .18s cubic-bezier(.2,.7,.3,1); }
+@keyframes rise { from { opacity:.5; transform:translateX(-4px); } }
+.chosen { display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:.85rem 1rem; background:#f6f1e6; border-left:3px solid #825e36; margin-bottom:1.4rem; font-size:.95rem; }
+.chosen a { color:#152334; font-weight:600; text-underline-offset:.3em; text-decoration-color:#ead2ad; cursor:pointer; }
+.slip .intake-fields { margin-bottom:1rem; }
+details.more { border-top:1px solid #cdc8be; border-bottom:1px solid #cdc8be; margin:1.2rem 0 1.4rem; }
+details.more summary { cursor:pointer; padding:.9rem 0; font-weight:600; list-style:none; display:flex; justify-content:space-between; }
+details.more summary::after { content:"+"; color:#795835; font-size:1.2rem; }
+details.more[open] summary::after { content:"–"; }
+details.more .intake-fields { padding-bottom:1rem; }
+.book { width:100%; justify-content:center; }
+.fine { font-size:.8rem; color:#53606a; margin:.8rem 0 0; }
+.done-wrap { text-align:left; }
+.done-wrap h2 { font:400 clamp(1.9rem,3vw,2.6rem)/1.08 Georgia,serif; letter-spacing:-.055em; margin:.2rem 0 1.2rem; }
+.done-wrap h2 em { color:#825e36; }
+.chip { display:inline-flex; align-items:center; gap:.75rem; padding:.6rem .95rem .6rem .7rem; background:#faf7ee; border:1px solid #e1ddd3; border-radius:.2rem; margin-bottom:1.4rem; }
+.chip b { font:700 .78rem ui-monospace,monospace; letter-spacing:.06em; padding-right:.75rem; border-right:1px solid #c9c4b8; text-transform:uppercase; }
+.chip div { display:grid; line-height:1.2; }
+.chip div span { font-size:.72rem; color:#425d4d; font-weight:600; }
+.chip .t { font-size:1rem; font-variant-numeric:tabular-nums; }
+.meet { display:flex; justify-content:space-between; align-items:center; gap:1rem; padding:1rem 0; border-top:1px solid #78818a; border-bottom:1px solid #cdc8be; }
+.meet small { display:block; color:#53606a; font-size:.8rem; }
+.meet a { font-weight:600; color:#152334; }
+.after { display:flex; flex-wrap:wrap; gap:.6rem; margin-top:1.4rem; }
+.ghost { display:inline-flex; align-items:center; min-height:46px; padding:.7rem 1.1rem; border:1px solid #acafa9; border-radius:.35rem; color:#152334; font-weight:600; text-decoration:none; }
+.ghost:hover { border-color:#152334; }
+[hidden] { display:none !important; }
+@media (max-width:900px) { .pick { grid-template-columns:1fr; } .slots { grid-template-columns:1fr 1fr; max-height:none; } .slot.on { grid-column:1/-1; } }
+@media (max-width:740px) { .sched { grid-template-columns:minmax(0,1fr); } .brief { position:static; } .brief h1 br { display:none; } .cover, .facts { display:none; } .meet { flex-wrap:wrap; } .slip { padding:1rem; } .steps li span { display:none; } }
+@media (prefers-reduced-motion:reduce) { .slot.on .go { animation:none; } }
+</style>
+</head>
+<body class="inner-page">
+<div class="mock-note">Design mockup, not wired to anything. Times and the host are placeholders.</div>
+<header class="page-top"><div class="site-rail header-row">
+<a class="wordmark" href="#" aria-label="Tymo home">tymo</a>
+<nav class="header-links" aria-label="Main"><a class="header-faq" href="#">FAQ</a><a class="header-demo" href="#book">Book a demo</a></nav></div></header>
+<main id="main" class="page-layout sched">
+<div class="page-intro brief">
+  <p class="page-kicker">Free demo</p>
+  <h1>Pick a time<br>to <em>talk.</em></h1>
+  <p>Thirty minutes on Google Meet. Bring how you take bookings today, and we'll show you what Tymo would do with it.</p>
+  <ul class="facts">
+    <li><span>Length</span><span>30 minutes</span></li>
+    <li><span>Where</span><span>Google Meet</span></li>
+    <li><span>With</span><span>The Tymo team</span></li>
+    <li><span>Cost</span><span>Free</span></li>
+  </ul>
+  <ol class="cover">
+    <li>Your spaces, services, and rules, set up live</li>
+    <li>A booking from your customer's side</li>
+    <li>Payments, approvals, and what setup takes</li>
+  </ol>
+</div>
+
+<section id="book" class="slip" aria-label="Book a demo">
+  <ol class="steps">
+    <li data-step="1" aria-current="step"><b>01</b><span>Time</span></li>
+    <li data-step="2"><b>02</b><span>Details</span></li>
+    <li data-step="3"><b>03</b><span>Confirmed</span></li>
+  </ol>
+
+  <div data-pane="1">
+    <div class="pick">
+      <div>
+        <div class="month"><h2>December <em>2026</em></h2>
+          <div class="nav"><button type="button" aria-label="Previous month">‹</button><button type="button" aria-label="Next month">›</button></div></div>
+        <div class="grid" role="grid" aria-label="December 2026" id="grid"></div>
+        <div class="tz"><span>Times in Central Time</span><a href="#">Change</a></div>
+      </div>
+      <div>
+        <div class="slots-head"><strong id="dayname">Monday, December 7</strong><span class="status" id="count">6 open</span></div>
+        <div class="slots" id="slots" role="radiogroup" aria-label="Open times"></div>
+      </div>
+    </div>
+  </div>
+
+  <form data-pane="2" hidden onsubmit="return false">
+    <div class="chosen"><span id="chosen">Monday, December 7 · 12:30 PM Central</span><a data-back>Change</a></div>
+    <div class="intake-fields">
+      <label>Your name<input autocomplete="name" required></label>
+      <label>Email<input type="email" autocomplete="email" required></label>
+      <label>Business name<input autocomplete="organization" required></label>
+      <label>Website <small>(optional)</small><input inputmode="url"></label>
+      <label class="wide">What do people book with you?<span class="hint">Your spaces or services and the usual booking length.</span><textarea rows="2"></textarea></label>
+    </div>
+    <details class="more"><summary><span>Add more for your demo <small>(optional)</small></span></summary>
+      <div class="intake-fields">
+        <label class="wide">How does a booking come in today?<textarea rows="2"></textarea></label>
+        <label class="wide">Pricing and policies<textarea rows="2"></textarea></label>
+        <label class="wide">Anything you'd like to see?<textarea rows="2"></textarea></label>
+      </div>
+    </details>
+    <button class="intake-submit book" type="submit" data-confirm>Book my demo <span aria-hidden="true">→</span></button>
+    <p class="fine">Google Calendar will email you the invite and Meet link.</p>
+  </form>
+
+  <div data-pane="3" hidden class="done-wrap" tabindex="-1">
+    <p class="page-kicker">Booked</p>
+    <h2>You're on <em>the schedule.</em></h2>
+    <div class="chip"><b id="dow">Mon</b><div><span>On the schedule</span><span class="t" id="when">Dec 7 · 12:30 PM CT</span></div></div>
+    <div class="meet"><div><small>Google Meet</small><a href="#">meet.google.com/abc-defg-hij</a></div><span class="status">Invite sent</span></div>
+    <div class="after"><a class="ghost" href="#">Add to Google Calendar</a><a class="ghost" data-back href="#">Need a different time?</a></div>
+    <p class="fine">Check your inbox for the calendar invite. It has the same link.</p>
+  </div>
+</section>
+</main>
+<footer class="site-bottom"><div class="site-rail foot-row">
+<a class="wordmark" href="#" aria-label="Tymo home">tymo</a><div>Made in Oklahoma.<br>© 2026 TYMO LLC</div>
+<nav class="foot-links" aria-label="Footer"><a href="#">FAQ</a><a href="#book">Book a demo</a></nav></div></footer>
+<script>
+const grid = document.getElementById('grid'), slotsEl = document.getElementById('slots');
+const times = ['9:30 AM','9:45 AM','10:00 AM','10:15 AM','11:45 AM','12:30 PM','2:00 PM','3:30 PM'];
+const dows = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const full = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+let picked = { day: 7, time: '' };
+dows.forEach(d => grid.insertAdjacentHTML('beforeend', `<div class="dow" role="columnheader">${d[0]}<span hidden>${d}</span></div>`));
+for (let i = 0; i < 2; i++) grid.insertAdjacentHTML('beforeend', '<span></span>');
+for (let d = 1; d <= 31; d++) {
+  const wd = (d + 1) % 7, open = d >= 7 && wd > 0 && wd < 6 && d !== 24 && d !== 25;
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'day' + (open ? ' open' : '') + (d === 5 ? ' today' : '');
+  b.textContent = d; b.setAttribute('aria-selected', d === 7);
+  if (!open) b.disabled = true; else b.onclick = () => pickDay(d, b);
+  grid.append(b);
+}
+function pickDay(d, btn) {
+  grid.querySelectorAll('.day').forEach(x => x.setAttribute('aria-selected', x === btn));
+  picked.day = d; const wd = (d + 1) % 7;
+  document.getElementById('dayname').textContent = `${full[wd]}, December ${d}`;
+  const list = times.filter((_, i) => (i + d) % 4 !== 0);
+  document.getElementById('count').textContent = `${list.length} open`;
+  slotsEl.innerHTML = '';
+  list.forEach(t => {
+    const row = document.createElement('div'); row.className = 'slot';
+    row.innerHTML = `<button type="button" class="time" role="radio" aria-checked="false">${t}</button><button type="button" class="go">Confirm →</button>`;
+    row.querySelector('.time').onclick = () => { slotsEl.querySelectorAll('.slot').forEach(s => { s.classList.toggle('on', s === row); s.querySelector('.time').setAttribute('aria-checked', s === row); }); picked.time = t; };
+    row.querySelector('.go').onclick = () => go(2);
+    slotsEl.append(row);
+  });
+}
+function go(n) {
+  document.querySelectorAll('[data-pane]').forEach(p => p.hidden = p.dataset.pane != n);
+  document.querySelectorAll('.steps li').forEach(li => { const s = +li.dataset.step; li.classList.toggle('done', s < n); s === n ? li.setAttribute('aria-current', 'step') : li.removeAttribute('aria-current'); });
+  const wd = (picked.day + 1) % 7;
+  document.getElementById('chosen').textContent = `${full[wd]}, December ${picked.day} · ${picked.time} Central`;
+  document.getElementById('dow').textContent = dows[wd];
+  document.getElementById('when').textContent = `Dec ${picked.day} · ${picked.time.replace(' ', ' ')} CT`;
+  if (n === 3) document.querySelector('[data-pane="3"]').focus();
+}
+document.querySelector('[data-confirm]').onclick = () => go(3);
+document.querySelectorAll('[data-back]').forEach(a => a.onclick = e => { e.preventDefault(); go(1); });
+pickDay(7, grid.querySelectorAll('.day')[6]);
+</script>
+</body></html>

@@ -1,11 +1,12 @@
 /**
- * Emails each new request from the Tymo website (the quote form and the
- * company intake form) to the inboxes in TYMO_QUOTE_NOTIFY_TO, through
+ * Emails each new request from the Tymo website (the quote form, the
+ * company intake form and booked demos) to the inboxes in TYMO_QUOTE_NOTIFY_TO, through
  * Resend's HTTP API (RESEND_API_KEY). Replies go straight to the person who
  * sent the request.
  *
  * Addresses come from the environment only: this repository is public.
  */
+import { DateTime } from "luxon";
 
 const centralTime = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/Chicago",
@@ -24,6 +25,27 @@ export const intakeAnswers = [
   { key: "pricingAndPolicies", column: "pricing_and_policies", label: "Pricing and policies" },
   { key: "demoPriorities", column: "demo_priorities", label: "What would you like to see in your demo?" },
 ];
+
+/** A booked demo's answers: the intake's, with the first question as the scheduler asks it. */
+export const meetingAnswers = intakeAnswers.map((answer) =>
+  answer.column === "offerings" ? { ...answer, label: "What do people book with you?" } : answer);
+
+/** The zone's short generic name ("CT", "ET"), or its IANA name when Intl has none. */
+function zoneAbbreviation(timeZone, at) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "shortGeneric" }).formatToParts(at);
+    return parts.find((part) => part.type === "timeZoneName")?.value ?? timeZone;
+  } catch {
+    return timeZone;
+  }
+}
+
+/** "Tue Dec 8, 2:00 PM CT": a meeting's start in `timeZone` (the host's, by default Central). */
+export function formatMeetingTime(iso, timeZone = "America/Chicago") {
+  const start = DateTime.fromISO(iso, { zone: "utc" }).setZone(timeZone);
+  if (!start.isValid) return "Unknown time";
+  return `${start.toFormat("ccc LLL d, h:mm a")} ${zoneAbbreviation(timeZone, start.toJSDate())}`;
+}
 
 const escapeHtml = (value) =>
   String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -178,9 +200,69 @@ export function renderIntakeEmail(intake, { receivedAt = new Date(), adminUrl = 
 }
 
 /**
+ * One clean summary of a booked demo (kind "demo_meeting"): subject, HTML and
+ * plain text. The time is in the host's zone (`meeting.hostTimeZone`), with
+ * the visitor's own time added when their zone differs. Empty optional
+ * answers are left out. It goes to the team only: Google invites the visitor.
+ */
+export function renderMeetingEmail(meeting, { receivedAt = new Date(), adminUrl = null } = {}) {
+  const received = formatReceived(receivedAt);
+  const hostZone = meeting.hostTimeZone || "America/Chicago";
+  const when = formatMeetingTime(meeting.startsAt, hostZone);
+  const minutes = Math.round((Date.parse(meeting.endsAt) - Date.parse(meeting.startsAt)) / 60_000);
+  const length = Number.isFinite(minutes) && minutes > 0 ? `${minutes} minutes` : null;
+  const theirZone = meeting.timeZone && meeting.timeZone !== hostZone ? meeting.timeZone : null;
+  const theirTime = theirZone ? formatMeetingTime(meeting.startsAt, theirZone) : null;
+  const answers = meetingAnswers.filter(({ key }) => meeting[key]);
+  const html = emailLayout({
+    title: "Demo booked",
+    preheader: escapeHtml(`${when} · ${meeting.name} · ${meeting.email}`),
+    kicker: "Demo booked",
+    heading: escapeHtml(meeting.business),
+    lead: `${escapeHtml(meeting.name)} booked a demo on Google Meet. Google Calendar sent them the invite.`,
+    rows: [
+      ["When", escapeHtml(length ? `${when} · ${length}` : when)],
+      ...(theirTime ? [["Their time", escapeHtml(theirTime)]] : []),
+      ["Google Meet", meeting.meetUrl ? link(meeting.meetUrl, meeting.meetUrl) : muted("No Meet link yet")],
+      ["Name", escapeHtml(meeting.name)],
+      ["Business", escapeHtml(meeting.business)],
+      ["Email", link(`mailto:${meeting.email}`, meeting.email)],
+      ["Website", meeting.website ? link(websiteHref(meeting.website), meeting.website) : muted("No website")],
+      ["Booked", escapeHtml(received)],
+    ],
+    body: answers.map(({ key, label }) => textBlock(label, meeting[key])).join("\n"),
+    adminUrl,
+    replyName: escapeHtml(meeting.name),
+    footer: "Sent by Tymo for every demo booked from the website.",
+  });
+  const text = [
+    "Demo booked",
+    "",
+    `When: ${length ? `${when} · ${length}` : when}`,
+    ...(theirTime ? [`Their time: ${theirTime}`] : []),
+    `Google Meet: ${meeting.meetUrl || "No Meet link yet"}`,
+    `Name: ${meeting.name}`,
+    `Business: ${meeting.business}`,
+    `Email: ${meeting.email}`,
+    `Website: ${meeting.website ? websiteHref(meeting.website) : "No website"}`,
+    `Booked: ${received}`,
+    ...answers.flatMap(({ key, label }) => ["", label, meeting[key]]),
+    ...(adminUrl ? ["", `View all requests: ${adminUrl}`] : []),
+    "",
+    `Reply to this email to answer ${meeting.name} directly.`,
+  ].join("\n");
+  return { subject: `Demo booked: ${meeting.business}, ${when}`, html, text };
+}
+
+const templates = {
+  company_intake: { render: renderIntakeEmail, key: "intake" },
+  demo_meeting: { render: renderMeetingEmail, key: "meeting" },
+};
+
+/**
  * Returns `notify(request)`, or null when TYMO_QUOTE_NOTIFY_TO is empty.
- * A request with kind "company_intake" gets the demo request email; every
- * other request is a quote. notify never throws: a failed email must not
+ * A request with kind "company_intake" gets the demo request email, kind
+ * "demo_meeting" the demo booked email; every other request is a quote. notify never throws: a failed email must not
  * fail the request, which is already saved. Logs carry no personal data.
  */
 export function createQuoteNotifier(env = process.env, fetchImpl = fetch) {
@@ -199,15 +281,15 @@ export function createQuoteNotifier(env = process.env, fetchImpl = fetch) {
       warnedNoKey = true;
       return { sent: false, reason: "no_api_key", to };
     }
-    const isIntake = request.kind === "company_intake";
-    const email = isIntake ? renderIntakeEmail(request, { adminUrl }) : renderQuoteEmail(request, { adminUrl });
+    const template = templates[request.kind] ?? { render: renderQuoteEmail, key: "quote" };
+    const email = template.render(request, { adminUrl });
     try {
       const response = await fetchImpl("https://api.resend.com/emails", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${env.RESEND_API_KEY}`,
           "Content-Type": "application/json",
-          ...(request.id ? { "Idempotency-Key": `tymo-${isIntake ? "intake" : "quote"}-${request.id}` } : {}),
+          ...(request.id ? { "Idempotency-Key": `tymo-${template.key}-${request.id}` } : {}),
         },
         body: JSON.stringify({
           from: fromHeader(env.EMAIL_FROM),

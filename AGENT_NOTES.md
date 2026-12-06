@@ -1,7 +1,7 @@
 # Tymo handoff
 
 - Richard's merged marketing design and the first-party quote form live in `apps/tymo-web`. The Railway **Tymo** project runs the site and its dedicated private lead Postgres. Use the operator command in `docs/DEPLOY.md` to review inquiries.
-- The "Book a demo" company intake (`/company-intake.html`) posts to the site's own `POST /api/intake`, not Formspree. Intakes and quotes share `tymo_quote_requests` (`kind`), the request emails and `/admin`.
+- "Book a demo" (`/company-intake.html`) books a 30-minute Google Meet call through the site's own `/api/meetings` (Calendar API via a service account with domain-wide delegation; `fake` provider and memory store locally). Bookings (`kind = 'demo_meeting'`), legacy intakes (`POST /api/intake`, no longer posted to) and quotes share `tymo_quote_requests`, the request emails and `/admin`. Google setup is in `docs/DEPLOY.md`.
 
 ## Deployment layout (branch `tymo-backend-api`)
 

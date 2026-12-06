@@ -30,27 +30,27 @@ export function sameOrigin(request, behindRailway) {
 }
 
 /**
- * Returns `retryAfter(request)`: 0 while the client is under 10 attempts per
- * 10 minutes, otherwise the seconds until the window resets. Behind Railway
- * the client is the edge's X-Real-IP.
+ * Returns `retryAfter(request)`: 0 while the client is under `attempts` (10
+ * by default) per 10 minutes, otherwise the seconds until the window resets.
+ * Behind Railway the client is the edge's X-Real-IP.
  */
-export function createRateLimiter(behindRailway) {
-  const attempts = new Map();
+export function createRateLimiter(behindRailway, attempts = attemptsPerWindow) {
+  const counts = new Map();
   let windowEnd = 0;
 
   return function retryAfter(request) {
     const now = Date.now();
     if (now >= windowEnd) {
-      attempts.clear();
+      counts.clear();
       windowEnd = now + windowMs;
     }
     const edgeIp = behindRailway && request.headers["x-real-ip"];
     const key = typeof edgeIp === "string" && isIP(edgeIp) ? edgeIp : request.socket.remoteAddress;
-    const count = attempts.get(key) ?? 0;
-    if (count >= attemptsPerWindow || (count === 0 && attempts.size >= maxClientKeys)) {
+    const count = counts.get(key) ?? 0;
+    if (count >= attempts || (count === 0 && counts.size >= maxClientKeys)) {
       return Math.ceil((windowEnd - now) / 1000);
     }
-    attempts.set(key, count + 1);
+    counts.set(key, count + 1);
     return 0;
   };
 }
@@ -71,6 +71,40 @@ export async function readBody(request, limit, tooLarge) {
     chunks.push(chunk);
   }
   return Buffer.concat(chunks, size);
+}
+
+const formMediaTypes = new Set(["application/x-www-form-urlencoded", "multipart/form-data"]);
+
+/**
+ * A urlencoded or multipart form's text fields as a Map. Files, fields not in
+ * `fields` and repeated fields are refused with 400 `invalidField`, except a
+ * field in `repeatable`, which keeps its first non-blank value. `messages`:
+ * { wrongType (415), tooLarge (413), unreadable (400), invalidField (400) }.
+ */
+export async function readTextForm(request, { fields, repeatable = new Set(), limit, messages }) {
+  if (!formMediaTypes.has(mediaType(request))) throw new FormRequestError(415, messages.wrongType);
+  const body = await readBody(request, limit, messages.tooLarge);
+  let parsed;
+  try {
+    parsed = await new Request("http://form.invalid/", {
+      method: "POST",
+      headers: { "content-type": request.headers["content-type"] },
+      body,
+    }).formData();
+  } catch {
+    throw new FormRequestError(400, messages.unreadable);
+  }
+  const form = new Map();
+  for (const [key, value] of parsed) {
+    if (typeof value !== "string" || !fields.has(key)) throw new FormRequestError(400, messages.invalidField);
+    if (form.has(key)) {
+      if (!repeatable.has(key)) throw new FormRequestError(400, messages.invalidField);
+      if (!form.get(key).trim()) form.set(key, value);
+      continue;
+    }
+    form.set(key, value);
+  }
+  return form;
 }
 
 export function sendJson(response, status, body, extraHeaders = {}, head = false) {

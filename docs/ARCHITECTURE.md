@@ -24,7 +24,7 @@ company's (facility's) website and services. Logic lives in packages.
 
 | Path | What it is |
 | --- | --- |
-| `apps/tymo-web/` | Marketing, company intake (`POST /api/intake`) and quote intake (`POST /api/quote`) with its own private Postgres database |
+| `apps/tymo-web/` | Marketing, demo booking on Google Calendar and Meet (`/api/meetings`), legacy company intake (`POST /api/intake`) and quote intake (`POST /api/quote`) with its own private Postgres database |
 | `apps/tymo-services/` | The booking backend: company API (`/api/company/v1/<op>`), readiness (`/api/health`), Stripe webhook (`/api/stripe/webhook`), sweep (`/api/cron/tick` + optional in-process scheduler), admin console, email outbox |
 | `apps/company-web/` | Facility landing (`/facility/[slug]`), renter booking flow and private booking pages (`/book/[slug]`), over the company API |
 | `apps/company-services/` | Staff app (`/staff`), staff sign-in, owner Stripe Connect onboarding (`/api/stripe/connect/*`), over the company API |

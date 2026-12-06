@@ -6,7 +6,7 @@
  * "company_intake") and emailed like them.
  */
 import { randomUUID } from "node:crypto";
-import { FormRequestError, createRateLimiter, formResult, mediaType, readBody, sameOrigin, sendJson } from "./form-http.mjs";
+import { FormRequestError, createRateLimiter, formResult, readTextForm, sameOrigin, sendJson } from "./form-http.mjs";
 import { createQuoteNotifier, emailAndRecord, intakeAnswers } from "./quote-notify.mjs";
 
 const bodyLimit = 64 * 1024;
@@ -15,10 +15,9 @@ const allowedFields = new Set([
   "offerings", "booking_workflow", "availability", "pricing_and_policies", "demo_priorities",
   "request_type", "_subject", "_gotcha", "_request_id",
 ]);
-const mediaTypes = new Set(["application/x-www-form-urlencoded", "multipart/form-data"]);
 const answerLimits = { offerings: 4000, booking_workflow: 4000, availability: 3000, pricing_and_policies: 3000, demo_priorities: 3000 };
 const requiredAnswers = new Set(["offerings", "booking_workflow"]);
-const uuidV4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
+export const uuidV4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 const domainName = /^(?=.{1,253}$)(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+(?:[a-z]{2,63}|xn--[a-z\d-]{1,59})$/;
 const unavailable = "Demo requests are temporarily unavailable. Please try again soon.";
 const useTheForm = "Submit your request using the demo request form.";
@@ -42,29 +41,24 @@ export function isWebsite(value) {
   }
 }
 
-async function readIntakeForm(request) {
-  if (!mediaTypes.has(mediaType(request))) throw new FormRequestError(415, useTheForm);
-  const body = await readBody(request, bodyLimit, "Your request is too large. Shorten your answers and try again.");
-  let parsed;
-  try {
-    parsed = await new Request("http://intake.invalid/", {
-      method: "POST",
-      headers: { "content-type": request.headers["content-type"] },
-      body,
-    }).formData();
-  } catch {
-    throw new FormRequestError(400, "The request could not be read. Reload the page and try again.");
-  }
-  const form = new Map();
-  for (const [key, value] of parsed) {
-    // Text fields only: no files, nothing unexpected, nothing repeated.
-    if (typeof value !== "string" || !allowedFields.has(key) || form.has(key)) throw new FormRequestError(400, invalidField);
-    form.set(key, value);
-  }
-  return form;
+function readIntakeForm(request) {
+  return readTextForm(request, {
+    fields: allowedFields,
+    limit: bodyLimit,
+    messages: {
+      wrongType: useTheForm,
+      tooLarge: "Your request is too large. Shorten your answers and try again.",
+      unreadable: "The request could not be read. Reload the page and try again.",
+      invalidField,
+    },
+  });
 }
 
-function validateIntake(form) {
+/**
+ * The contact fields every demo form shares (business, name, email and an
+ * optional website), trimmed and checked. Throws FormRequestError(400).
+ */
+export function validateContact(form) {
   const line = (key, limit) => {
     const value = (form.get(key) ?? "").trim();
     if (value.length > limit || /[\u0000-\u001f\u007f-\u009f]/u.test(value)) {
@@ -77,7 +71,6 @@ function validateIntake(form) {
   const name = line("name", 120);
   const email = line("email", 254);
   const website = line("website", 300);
-  const id = form.get("_request_id")?.trim() || null;
   if (!business || !name) throw new FormRequestError(400, "Enter your business name and your name.");
   if (!/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/u.test(email)) {
     throw new FormRequestError(400, "Enter a valid email address so we can follow up.");
@@ -85,20 +78,38 @@ function validateIntake(form) {
   if (website && !isWebsite(website)) {
     throw new FormRequestError(400, "Enter your website address, like example.com, or leave it blank.");
   }
-  if (id && !uuidV4.test(id)) throw new FormRequestError(400, "Reload the demo request form and try again.");
+  return { business, name, email, website: website || null };
+}
 
-  const intake = { id, kind: "company_intake", business, name, email, website: website || null };
+/**
+ * The written answers (see intakeAnswers), keyed like `bookingWorkflow`:
+ * line endings normalized, trimmed, blank as null. `required` holds the
+ * columns that must be answered; a blank one throws `missing`. `labels`
+ * renames a question (by column) in the length message.
+ */
+export function validateAnswers(form, {
+  required = requiredAnswers,
+  missing = "Tell us what a customer can book and how a booking comes in today.",
+  labels = {},
+} = {}) {
+  const answers = {};
   for (const { key, column, label } of intakeAnswers) {
     const value = (form.get(column) ?? "").replace(/\r\n?/g, "\n").trim();
     if (value.length > answerLimits[column] || /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u.test(value)) {
-      throw new FormRequestError(400, `Keep your answer to “${label}” within ${answerLimits[column].toLocaleString("en-US")} characters.`);
+      const question = labels[column] ?? label;
+      throw new FormRequestError(400, `Keep your answer to “${question}” within ${answerLimits[column].toLocaleString("en-US")} characters.`);
     }
-    if (!value && requiredAnswers.has(column)) {
-      throw new FormRequestError(400, "Tell us what a customer can book and how a booking comes in today.");
-    }
-    intake[key] = value || null;
+    if (!value && required.has(column)) throw new FormRequestError(400, missing);
+    answers[key] = value || null;
   }
-  return intake;
+  return answers;
+}
+
+function validateIntake(form) {
+  const contact = validateContact(form);
+  const id = form.get("_request_id")?.trim() || null;
+  if (id && !uuidV4.test(id)) throw new FormRequestError(400, "Reload the demo request form and try again.");
+  return { id, kind: "company_intake", ...contact, ...validateAnswers(form) };
 }
 
 const formMarker = '<form id="company-form"';

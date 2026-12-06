@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createAdminHandler } from "./admin-http.mjs";
-import { emailStatus, formatReceived, notesPreview, requestType, websiteHref } from "./admin-render.mjs";
+import { emailStatus, formatReceived, meetingStatus, notesPreview, requestType, websiteHref } from "./admin-render.mjs";
 
 const devEnv = { NODE_ENV: "test" };
 const firstId = "0b5f1c9e-3c1a-4f7e-9d2b-6a8e4c2f1d30";
@@ -181,6 +181,7 @@ test("reads a request's type, treating a missing or unknown kind as a quote", ()
   assert.equal(requestType({}), "quote");
   assert.equal(requestType({ kind: null }), "quote");
   assert.equal(requestType({ kind: "newsletter" }), "quote");
+  assert.equal(requestType({ kind: "demo_meeting" }), "meeting");
 });
 
 test("links a typed website only over http or https", () => {
@@ -332,7 +333,7 @@ test("lists requests newest first with every value escaped", async (t) => {
   assertSafeLinks(body);
   assert.match(body, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
   assert.match(body, /Avery &quot;Ace&quot; Tester/);
-  assert.match(text, /Website requests Sent from the Tymo website: demo requests and quote requests\. Times are Central \(CT\)\. All Demo requests Quote requests 4 requests/);
+  assert.match(text, /Website requests Sent from the Tymo website: booked demos, demo requests and quote requests\. Times are Central \(CT\)\. All Upcoming demos Demo requests Quote requests 4 requests/);
   assert.match(text, /Tue, Nov 24(, 2026)? · 8:05 PM CT/);
   assert.match(text, /Sat, Jul 4(, 2026)? · 12:30 PM CT/);
   assert.match(text, /<script>alert\(1\)<\/script> Sports facility/);
@@ -519,6 +520,7 @@ test("filters the list by type and keeps ?request= working", async (t) => {
   const filterNav = (current) => new RegExp(
     '<nav class="filter" aria-label="Request type"><ul>'
       + `<li><a class="filter-link" href="/admin"${current === "all" ? ' aria-current="page"' : ""}>All</a></li>`
+      + `<li><a class="filter-link" href="/admin\\?type=meeting"${current === "meeting" ? ' aria-current="page"' : ""}>Upcoming demos</a></li>`
       + `<li><a class="filter-link" href="/admin\\?type=demo"${current === "demo" ? ' aria-current="page"' : ""}>Demo requests</a></li>`
       + `<li><a class="filter-link" href="/admin\\?type=quote"${current === "quote" ? ' aria-current="page"' : ""}>Quote requests</a></li>`
       + "</ul></nav>",
@@ -746,9 +748,97 @@ test("serve.mjs routes /admin to the admin pages and keeps the site and API rout
 
   const home = await get(base, "/");
   assert.equal(home.status, 200);
-  assert.equal(home.headers.get("content-security-policy"), null);
+  assert.equal(
+    home.headers.get("content-security-policy"),
+    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+  );
   assert.match(await home.text(), /<html/);
   assert.equal((await get(base, "/fonts.css")).status, 200);
   assert.equal((await get(base, "/api/health")).status, 503);
   assert.equal((await get(base, "/missing.html")).status, 404);
+});
+
+const day = 86_400_000;
+const meetingId = "5d6e7f80-9a1b-4c2d-8e3f-4a5b6c7d8e9f";
+const cancelledId = "6e7f8091-a1b2-4c3d-9e4f-5a6b7c8d9e0f";
+const pastId = "7f8091a2-b1c2-4d3e-8f5a-6b7c8d9e0f1a";
+const soonId = "8091a2b3-c1d2-4e3f-9a6b-7c8d9e0f1a2b";
+/** Booked demos (kind demo_meeting): the intake's answers plus a time, a status and a Meet link. */
+function meetingRow(id, startsIn, status, extra = {}) {
+  return {
+    id,
+    created_at: new Date(Date.now() - day).toISOString(),
+    kind: "demo_meeting",
+    name: "Morgan Sample",
+    business: "Redbud Soccer Complex",
+    business_type: null,
+    email: "morgan@example.test",
+    phone: null,
+    message: null,
+    website: null,
+    offerings: "Indoor turf by the hour",
+    booking_workflow: null,
+    availability: null,
+    pricing_and_policies: null,
+    demo_priorities: "League nights",
+    email_status: status === "booked" ? "sent" : null,
+    email_detail: null,
+    email_to: status === "booked" ? "team@example.test" : null,
+    email_at: null,
+    meeting_starts_at: new Date(Date.now() + startsIn).toISOString(),
+    meeting_ends_at: new Date(Date.now() + startsIn + 30 * 60_000).toISOString(),
+    meeting_time_zone: "America/New_York",
+    meeting_status: status,
+    google_event_id: "abc123",
+    meet_url: "https://meet.google.com/abc-defg-hij",
+    ...extra,
+  };
+}
+
+test("describes every meeting state in words", () => {
+  assert.deepEqual(
+    ["booked", "holding", "cancelled", "failed", null].map((status) => meetingStatus({ meeting_status: status }).label),
+    ["Booked", "Booking in progress", "Cancelled", "Didn't go through", "Unknown"],
+  );
+  assert.equal(emailStatus({ kind: "demo_meeting", meeting_status: "failed" }).detail, "Only confirmed bookings are emailed to the team.");
+  assert.equal(emailStatus({ kind: "demo_meeting", meeting_status: "booked", email_status: "sent", email_to: "team@example.test" }).label, "Sent");
+});
+
+test("shows booked demos with their time in Central, status in words and Meet link, and lists upcoming ones soonest first", async (t) => {
+  const later = meetingRow(meetingId, 7 * day, "booked");
+  const soon = meetingRow(soonId, 2 * day, "booked", { name: "Taylor Example", meet_url: "javascript:alert(1)" });
+  const cancelled = meetingRow(cancelledId, 3 * day, "cancelled", { name: "Casey Placeholder" });
+  const past = meetingRow(pastId, -3 * day, "booked", { name: "Jamie Example" });
+  const base = await listen(t, { list: async () => [later, soon, cancelled, past, ...allRows] });
+  const cookie = await signIn(base);
+  const body = await (await get(base, "/admin", cookie)).text();
+  assertSafeLinks(body);
+  assert.doesNotMatch(body, /href="javascript:/);
+
+  const card = listItem(body, `/admin/requests/${meetingId}`);
+  assert.match(card, /^<li class="card"><p class="kind kind-meeting">Demo booked<\/p>/);
+  const when = formatReceived(later.meeting_starts_at);
+  assertText(visibleText(card), `Demo booked Morgan Sample Meeting ${when} Status Booked Meet https://meet.google.com/abc-defg-hij Business Redbud Soccer Complex Contact morgan@example.test Books Indoor turf by the hour Team email Sent`);
+  assert.match(card, /<a class="tap link" href="https:\/\/meet\.google\.com\/abc-defg-hij" rel="external noreferrer">/);
+  assertText(visibleText(listItem(body, `/admin/requests/${cancelledId}`)), "Status Cancelled");
+  assertText(visibleText(listItem(body, `/admin?request=${meetingId}`)), `Demo booked Morgan Sample ${formatReceived(later.meeting_starts_at)} Redbud Soccer Complex · Booked`);
+
+  const detail = await (await get(base, `/admin/requests/${meetingId}`, cookie)).text();
+  assert.match(detail, /<title>Demo booked · Tymo admin<\/title>/);
+  assertText(visibleText(detail), `Meeting When ${formatReceived(later.meeting_starts_at, { withYear: true })} Status Booked On the host's Google Calendar, with the invite sent. Google Meet https://meet.google.com/abc-defg-hij Their time zone America/New_York Answers What do people book with you? Indoor turf by the hour What would you like to see in your demo? League nights Email to the team Sent`);
+  assert.doesNotMatch(visibleText(detail), /How does a booking come in today\?/, "a blank optional answer is left out");
+
+  const upcoming = await get(base, "/admin?type=meeting", cookie);
+  assert.equal(upcoming.status, 200);
+  const upcomingBody = await upcoming.text();
+  assert.match(upcomingBody, /<title>Upcoming demos · Tymo admin<\/title>/);
+  assert.match(upcomingBody, /<a class="filter-link" href="\/admin\?type=meeting" aria-current="page">Upcoming demos<\/a>/);
+  assertText(visibleText(upcomingBody), "Quote requests 2 upcoming demos");
+  for (const id of [cancelledId, pastId, demoId, firstId]) assert.ok(!upcomingBody.includes(`/admin/requests/${id}`), `leaves out ${id}`);
+  assert.ok(upcomingBody.indexOf(`/admin/requests/${soonId}`) < upcomingBody.indexOf(`/admin/requests/${meetingId}`), "soonest first");
+  assert.match(upcomingBody, new RegExp(`<a class="pick" href="/admin\\?type=meeting&amp;request=${soonId}" aria-current="true">`));
+
+  const none = await listen(t, { list: async () => [cancelled, past] });
+  const noneBody = visibleText(await (await get(none, "/admin?type=meeting", await signIn(none))).text());
+  assertText(noneBody, "No upcoming demos Demos booked from the Tymo website show up here until they start.");
 });

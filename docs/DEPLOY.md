@@ -93,9 +93,17 @@ have it.
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | | staging | | | Inlined at **build** time; reaches browsers through `FacilityPublic.payments` from the API. Redeploy with a rebuild after changing it |
 | `TYMO_FEE_BPS` | | both | | | Production default is 0 when unset |
 | `TYMO_ALLOW_LIVE_PAYMENTS` | | | | | Unset everywhere for now |
-| `RESEND_API_KEY`, `EMAIL_FROM` | both | both | | | Booking and sign-in emails are sent from `tymo-services` |
+| `RESEND_API_KEY`, `EMAIL_FROM` | both | both | | | `tymo` sends website request emails; `tymo-services` sends booking and sign-in emails. Company apps send none |
 | `TYMO_REQUEST_COPY_TO` | | production | | | Inboxes copied on every new booking request. Moved here from the company website, where it was set but empty, so it is unset for now |
 | `TYMO_QUOTE_NOTIFY_TO` | both | | | | Inboxes for new website requests |
+| `TYMO_MEETING_PROVIDER` | both | | | | `google`. `fake` is for local dev and is refused under `NODE_ENV=production`; unset on Railway, the demo page says scheduling is unavailable |
+| `GOOGLE_SA_CLIENT_EMAIL` | both | | | | The service account's email (`...@<project>.iam.gserviceaccount.com`) |
+| `GOOGLE_SA_PRIVATE_KEY` | both | | | | Secret. The JSON key's `private_key`, set with `--stdin`; escaped `\n` is accepted |
+| `TYMO_MEETING_HOST_EMAIL` | both | | | | The Workspace user the calls are with (for example `calls@your-domain`). Impersonated; organizer of every event |
+| `TYMO_MEETING_CALENDAR_ID` | optional | | | | Defaults to the host's `primary` calendar |
+| `TYMO_MEETING_HOST_NAME` | both | | | | Shown on the demo page. Kept out of source because the repo is public |
+| `TYMO_MEETING_TIME_ZONE`, `TYMO_MEETING_HOURS` | both | | | | Host zone and working hours, for example `America/Chicago` and `mon-fri 09:00-17:00` (groups allowed: `mon-thu 09:00-17:00, fri 09:00-12:00`) |
+| `TYMO_MEETING_MINUTES`, `TYMO_MEETING_BUFFER`, `TYMO_MEETING_MAX_PER_DAY`, `TYMO_MEETING_NOTICE_HOURS`, `TYMO_MEETING_WINDOW_DAYS` | both | | | | Call length, buffer around busy times (minutes), calls per day, minimum notice (hours), days ahead. Planned defaults `30`, `15`, `6`, `12`, `30` |
 | `TYMO_API_CLIENTS` | | both | | | JSON list of company credentials (hashes only). Managed by `issue-company-key.mjs` |
 | `TYMO_API_URL` | | | both | both | Public `https://` URL of the Tymo project's `tymo-services` in the same environment |
 | `TYMO_API_KEY` | | | both | both | This app's own credential, set by `issue-company-key.mjs` |
@@ -291,14 +299,16 @@ credentials, and Connect endpoint for its staging domain. Follow
 ## Review website requests
 
 The marketing site uses `NODE_ENV=production` and initializes its request
-table at startup. Two forms save to it in the **Tymo** project's lead
-database: the company intake ("Book a demo" on `/company-intake.html`,
-posted to `POST /api/intake`; it replaced the former Formspree form) and
-the older quote form (`POST /api/quote`). Each row's `kind` is
-`company_intake` or `quote`, and the site confirms receipt either way.
-Startup adds the intake columns without touching existing rows. Operators
-with Railway SSH access can review the most recent requests from the
-`tymo` service shell.
+table at startup. Everything saves to it in the **Tymo** project's lead
+database: demo bookings ("Book a demo" on `/company-intake.html`, booked
+through `POST /api/meetings`), legacy company intakes (`POST /api/intake`,
+which no page posts to any more) and the older quote form
+(`POST /api/quote`). Each row's `kind` is `demo_meeting`, `company_intake`
+or `quote`. A demo row also carries the meeting time, its status
+(`holding`, `booked`, `cancelled` or `failed`), the Google event id and the
+Meet link. Startup adds the intake and meeting columns without touching
+existing rows. Operators with Railway SSH access can review the most recent
+requests from the `tymo` service shell.
 
 ```bash
 npm run quotes:list -w @tymo/tymo-web -- 20
@@ -306,26 +316,113 @@ npm run quotes:list -w @tymo/tymo-web -- 20
 
 Signed-in staff can also read them in a browser at `/admin` on the
 marketing site: a read-only list of the newest 200 requests (times in
-Central) with a page per request. Set `TYMO_ADMIN_USER`,
+Central) with a page per request. Demo bookings read "Demo booked" and
+show the meeting time, status and Meet link. Set `TYMO_ADMIN_USER`,
 `TYMO_ADMIN_PASSWORD` and a private random `SESSION_SECRET` on the `tymo`
 service. Production admin sign-in stays off until all three are set; the
 `admin1` / `admin1` sign-in only exists outside production. Changing the
 password or secret signs everyone out.
 
 Each new request is also emailed to the inboxes in `TYMO_QUOTE_NOTIFY_TO`,
-with a link to `/admin`. A demo request email ("New demo request:
-<business>") lists the name, business, email, website and received time,
-then each written answer under its question. A quote email lists the name,
-business, type, email, phone and notes. Replying answers the requester
-directly. Sending needs `RESEND_API_KEY` and `EMAIL_FROM` on the `tymo`
-service; without them the request is still saved, the admin page shows why
-it wasn't emailed, and the service logs that request emails are off. A
-retried form is never emailed twice, and a failed email never fails the
-request.
+with a link to `/admin`. A demo booking email ("Demo booked: <business>,
+<day and time in the host zone>") goes out once Google confirms the event, and
+lists the Meet link and each written answer under its question. It goes to
+the team only: Google sends the prospect the calendar invite, and
+reschedules and cancellations come from the prospect's manage link
+(`/meeting/<token>`). A legacy intake email lists the name, business,
+email, website and received time, then each answer; a quote email lists
+the name, business, type, email, phone and notes. Sending needs
+`RESEND_API_KEY` and `EMAIL_FROM` on the `tymo` service; without them the
+request is still saved, the admin page shows why it wasn't emailed, and the
+service logs that request emails are off. A retried form is never emailed
+twice, and a failed email never fails the request.
 
 Only share request records with authorized staff. Keep personal information
-out of issues, logs, fixtures and public analytics. Review and reply from
-the approved business inbox while requests are handled manually.
+out of issues, logs, fixtures and public analytics. Reply from the approved
+business inbox while requests are handled manually.
+
+## Google Calendar and Meet setup
+
+The demo page reads free/busy from one Workspace user's calendar (the
+host) and books the call there with a Meet link. A service account with
+domain-wide delegation acts as that user. It gets exactly two scopes and
+no other Google access. Someone with Workspace super admin and Google
+Cloud access does this once. Keys stay out of chat and out of this repo.
+Console labels change; if one below doesn't match, search the console for
+the setting's name.
+
+1. **Cloud project.** In the Google Cloud console, create a project for
+   the scheduler (or pick an existing Tymo project). Under **APIs &
+   Services → Library**, enable the **Google Calendar API**.
+2. **Service account.** Under **IAM & Admin → Service accounts**, create
+   one (for example `tymo-meetings`). Grant it no project roles. On its
+   **Details** tab, copy its email and its **Unique ID** (the numeric
+   OAuth client ID).
+3. **JSON key.** On its **Keys** tab, **Add key → Create new key → JSON**.
+   Save the file outside the repo. If key creation is blocked by the
+   "Disable service account key creation" organization policy, an
+   organization policy admin must allow keys for this project only.
+4. **Domain-wide delegation.** In the Google Admin console
+   (admin.google.com), open **Security → Access and data control → API
+   controls → Manage domain wide delegation → Add new**. Paste the Unique
+   ID, and enter exactly these scopes, comma-separated:
+
+   ```
+   https://www.googleapis.com/auth/calendar.events,https://www.googleapis.com/auth/calendar.freebusy
+   ```
+
+   Authorize. It can take from a few minutes up to 24 hours to apply.
+5. **Host user.** The host (`TYMO_MEETING_HOST_EMAIL`, for example
+   `calls@your-domain`) must be a licensed Workspace user with Calendar,
+   not a group or alias. Invites come from this address. In the Admin
+   console, under **Apps → Google Workspace → Google Meet → Meet video
+   settings**, check that video calling is on for the host's
+   organizational unit, so events get a Meet link.
+6. **Guests outside the domain.** Prospects are external guests. Under
+   **Google Meet → Meet safety settings**, let people outside your
+   organization join meetings your organization creates (including people
+   without a Google account, if you want that). Invited guests then join
+   directly; anyone else asks to join and the host admits them. Calendar's
+   "warn when inviting external guests" setting only affects the Calendar
+   web page, not the API.
+7. **Railway variables.** On the `tymo` service of each environment, set
+   `GOOGLE_SA_CLIENT_EMAIL`, `TYMO_MEETING_HOST_EMAIL`,
+   `TYMO_MEETING_HOST_NAME` and the hours and rules from
+   [Variables](#variables), then `TYMO_MEETING_PROVIDER=google`. Pipe the
+   private key straight from the key file, so it is never on screen or on
+   a command line:
+
+   ```bash
+   node -e 'process.stdout.write(require(process.argv[1]).private_key)' <absolute path to key>.json \
+     | railway variable set GOOGLE_SA_PRIVATE_KEY --stdin -p Tymo -s tymo -e staging
+   ```
+
+   Deploy the latest commit (see [Railway notes](#railway-notes)). Then
+   delete the local key file.
+8. **Verify on staging.** Staging and production share the host calendar,
+   so a staging booking blocks that time on both until it is cancelled.
+   - `GET /api/meetings/slots?days=7` on the staging domain returns
+     `"ok":true`, and no slot falls inside a busy block on the host's
+     calendar. A 503 means the config or Google auth failed: the `tymo`
+     logs say which. `unauthorized_client` usually means the client ID or
+     scopes in step 4 don't match, or delegation hasn't applied yet.
+   - Book a synthetic demo from `/company-intake.html` on a phone, with the
+     fictional "Redbud Soccer Complex" and an inbox you control as the
+     guest. Check that the event is on the host's calendar with a Meet
+     link, the guest inbox gets Google's invite, the team gets "Demo
+     booked: Redbud Soccer Complex, …", and `/admin` shows the row as
+     booked.
+   - From the confirmation's manage link, move the call to another time,
+     then cancel it. The guest gets Google's update and cancellation, the
+     event leaves the host's calendar, and `/admin` shows it as cancelled.
+   - Remove the test record through the operator workflow.
+
+To rotate the key, create a new JSON key, set `GOOGLE_SA_PRIVATE_KEY`
+again, deploy, check the slots endpoint, then delete the old key on the
+service account's **Keys** tab. To turn scheduling off, unset
+`TYMO_MEETING_PROVIDER` and deploy: the demo page then says scheduling is
+unavailable. To revoke Google access entirely, delete the delegation entry
+in the Admin console.
 
 ## Facility proposal profile
 
@@ -359,10 +456,12 @@ readiness path. Follow the proposal's sample booking link to `/book/redbud`
 and verify that sample availability opens in preview mode. Check the
 official rental link against the facility's public website. For workflow
 changes, exercise full fake checkout and staff approval locally with
-`npm run dev`. For the website request flow, verify `/api/health`, submit an
-authorized synthetic demo request from `/company-intake.html`, confirm the
-exact saved record through the operator workflow, and remove that test
-record afterward.
+`npm run dev`. For the website request flow, verify `/api/health` and that
+`/api/meetings/slots` returns open times, book an authorized synthetic demo
+from `/company-intake.html`, confirm the calendar event, the team email and
+the exact saved record through the operator workflow, then cancel the
+booking from its manage link and remove that test record afterward (see
+[Google Calendar and Meet setup](#google-calendar-and-meet-setup), step 8).
 
 ## Switching on Stripe test mode
 

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#152334"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<meta name="description" content="See, reschedule, or cancel your Tymo demo.">
+<title>Your demo · Tymo</title>
+<link rel="stylesheet" href="/fonts.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/pages.css"><link rel="stylesheet" href="/schedule.css"><script src="/schedule.js" defer></script>
+</head><body class="inner-page">
+<a class="skip-nav" href="#main">Skip to content</a>
+<header class="page-top"><div class="site-rail header-row">
+<a class="wordmark" href="/#top" aria-label="Tymo home">tymo</a>
+<nav class="header-links" aria-label="Main"><a class="header-faq" href="/faq.html">FAQ</a><a class="header-demo" href="/company-intake.html#book">Book a demo</a></nav></div></header>
+<main id="main" class="page-layout sched" data-meeting-page>
+<div class="page-intro brief">
+<p class="page-kicker">Your demo</p><h1>Your time, <br><em>your call.</em></h1>
+<p class="brief-lede">Thirty minutes on Google Meet. Move it or cancel it here, and Google Calendar updates the invite for everyone.</p>
+<p class="brief-meta">30 minutes on Google Meet. Free.</p>
+<ul class="facts">
+  <li><span>Length</span><span>30 minutes</span></li>
+  <li><span>Where</span><span>Google Meet</span></li>
+  <li><span>Cost</span><span>Free</span></li>
+</ul>
+</div>
+<section id="manage" class="slip" aria-labelledby="manage-title">
+<h2 id="manage-title" class="sr-only">Your booking</h2>
+<noscript><p class="manage-note">Your demo time and Google Meet link are in the calendar invite Google emailed you. To reschedule or cancel on this page, turn on JavaScript.</p></noscript>
+<p class="manage-status" role="status" data-manage-status hidden></p>
+<p class="manage-note" data-manage-loading hidden>Loading your demo…</p>
+
+<div class="done-pane" data-manage-view hidden>
+  <p class="page-kicker" data-view-kicker>Booked</p>
+  <h2 class="done-title" tabindex="-1" data-view-title>Your demo is <em>booked.</em></h2>
+  <div class="meet-chip"><b data-view-day></b><div><span data-view-state>On the schedule</span><span class="meet-chip-time" data-view-time></span></div></div>
+  <div class="meet-row" data-view-meet-row>
+    <div><small>Google Meet</small><a data-view-meet href="#" rel="noopener" target="_blank"></a></div>
+    <span class="state-word" data-view-word>Invite sent</span>
+  </div>
+  <p class="fine" data-view-note></p>
+  <div class="after" data-view-actions>
+    <button class="ghost-button" type="button" data-reschedule>Reschedule</button>
+    <button class="ghost-button" type="button" data-cancel>Cancel demo</button>
+  </div>
+  <div class="after" data-view-rebook hidden>
+    <a class="intake-submit link-button" href="/company-intake.html#book">Book a new time <span aria-hidden="true">→</span></a>
+  </div>
+</div>
+
+<div class="done-pane confirm-pane" data-manage-cancel hidden>
+  <h2 class="done-title" tabindex="-1" data-cancel-title>Cancel <em>this demo?</em></h2>
+  <p class="manage-copy" data-cancel-copy></p>
+  <div class="after">
+    <button class="intake-submit" type="button" data-cancel-yes>Yes, cancel it</button>
+    <button class="ghost-button" type="button" data-cancel-no>Keep my demo</button>
+  </div>
+</div>
+
+<div data-manage-move hidden>
+  <div class="move-head">
+    <h2 class="move-title" tabindex="-1" data-move-title>Pick a <em>new time.</em></h2>
+    <button class="chosen-change" type="button" data-move-back>Keep the current time</button>
+  </div>
+  <p class="manage-copy" data-move-current></p>
+  <div class="picker" data-picker></div>
+</div>
+
+<div class="done-pane" data-manage-missing hidden>
+  <h2 class="done-title" tabindex="-1">We couldn’t find <em>that demo.</em></h2>
+  <p class="manage-copy">The link may be incomplete. Open it again from your calendar invite, or book a new time.</p>
+  <div class="after"><a class="intake-submit link-button" href="/company-intake.html#book">Book a demo <span aria-hidden="true">→</span></a></div>
+</div>
+
+<div class="done-pane" data-manage-error hidden>
+  <h2 class="done-title" tabindex="-1">We couldn’t load <em>your demo.</em></h2>
+  <p class="manage-copy">Check your connection, then try again. Your calendar invite still has the time and the Meet link.</p>
+  <div class="after"><button class="ghost-button" type="button" data-manage-retry>Try again</button></div>
+</div>
+</section>
+</main>
+<footer class="site-bottom"><div class="site-rail foot-row">
+<a class="wordmark" href="/#top" aria-label="Tymo home">tymo</a>
+<div>Made in Oklahoma.<br>© 2026 TYMO LLC</div>
+<nav class="foot-links" aria-label="Footer"><a href="/faq.html">FAQ</a><a href="/company-intake.html#book">Book a demo</a></nav>
+</div></footer>
+</body></html>

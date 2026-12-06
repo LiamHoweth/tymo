@@ -4,7 +4,8 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import { createQuoteHandler } from "./quote-http.mjs";
 import {
-  createQuoteNotifier, emailRecord, formatReceived, intakeAnswers, renderIntakeEmail, renderQuoteEmail, websiteHref,
+  createQuoteNotifier, emailRecord, formatMeetingTime, formatReceived, intakeAnswers, meetingAnswers, renderIntakeEmail,
+  renderMeetingEmail, renderQuoteEmail, websiteHref,
 } from "./quote-notify.mjs";
 
 const quote = {
@@ -286,4 +287,85 @@ test("sends a demo request with its own template and idempotency key, replies to
   await notify({ ...quote, kind: "quote" });
   assert.equal(JSON.parse(calls[1].init.body).subject, "New Tymo request: Example Rink (Sports facility)");
   assert.equal(calls[1].init.headers["Idempotency-Key"], `tymo-quote-${quote.id}`);
+});
+
+const meeting = {
+  id: "9a1b2c3d-4e5f-4061-8a7b-6c5d4e3f2a1b",
+  kind: "demo_meeting",
+  business: "Example Fieldhouse",
+  name: "Avery Tester",
+  email: "avery@example.test",
+  website: null,
+  offerings: "Two turf fields.",
+  bookingWorkflow: null,
+  availability: null,
+  pricingAndPolicies: null,
+  demoPriorities: "Rain-outs <and> deposits",
+  startsAt: "2026-12-08T20:00:00.000Z",
+  endsAt: "2026-12-08T20:30:00.000Z",
+  timeZone: "America/New_York",
+  hostTimeZone: "America/Chicago",
+  meetUrl: "https://meet.google.com/abc-defg-hij",
+  manageUrl: "https://tymo.example.test/meeting/token",
+};
+
+test("formats a meeting's time in the host's zone", () => {
+  assert.equal(formatMeetingTime("2026-12-08T20:00:00.000Z"), "Tue Dec 8, 2:00 PM CT");
+  assert.equal(formatMeetingTime("2027-07-01T17:30:00.000Z", "America/Chicago"), "Thu Jul 1, 12:30 PM CT", "CDT reads CT too");
+  assert.equal(formatMeetingTime("2026-12-08T20:00:00.000Z", "America/New_York"), "Tue Dec 8, 3:00 PM ET");
+  assert.equal(formatMeetingTime("not a time"), "Unknown time");
+});
+
+test("renders a booked demo for the team: time in the host zone, their time, the Meet link and the answers", () => {
+  const email = renderMeetingEmail(meeting, { receivedAt: new Date("2026-12-05T18:00:00Z"), adminUrl: "https://tymo.example.test/admin" });
+  assert.equal(email.subject, "Demo booked: Example Fieldhouse, Tue Dec 8, 2:00 PM CT");
+  assert.equal(email.text, [
+    "Demo booked",
+    "",
+    "When: Tue Dec 8, 2:00 PM CT · 30 minutes",
+    "Their time: Tue Dec 8, 3:00 PM ET",
+    "Google Meet: https://meet.google.com/abc-defg-hij",
+    "Name: Avery Tester",
+    "Business: Example Fieldhouse",
+    "Email: avery@example.test",
+    "Website: No website",
+    "Booked: Sat, Dec 5 · 12:00 PM CT",
+    "",
+    "What do people book with you?",
+    "Two turf fields.",
+    "",
+    "What would you like to see in your demo?",
+    "Rain-outs <and> deposits",
+    "",
+    "View all requests: https://tymo.example.test/admin",
+    "",
+    "Reply to this email to answer Avery Tester directly.",
+  ].join("\n"));
+  assert.match(email.html, /<title>Demo booked<\/title>/);
+  assert.match(email.html, /<a href="https:\/\/meet\.google\.com\/abc-defg-hij" style="color:#0a2d5b;">https:\/\/meet\.google\.com\/abc-defg-hij<\/a>/);
+  assert.ok(email.html.includes("Rain-outs &lt;and&gt; deposits"));
+  assert.ok(!email.html.includes("How does a booking come in today?"), "empty optional answers are left out");
+  assert.ok(!email.html.includes("/meeting/token"), "the visitor's manage link stays out of the team email");
+
+  const sameZone = renderMeetingEmail({ ...meeting, timeZone: "America/Chicago", meetUrl: null });
+  assert.ok(!sameZone.text.includes("Their time"));
+  assert.ok(sameZone.text.includes("Google Meet: No Meet link yet"));
+  assert.deepEqual(meetingAnswers.map(({ column }) => column), intakeAnswers.map(({ column }) => column));
+});
+
+test("sends a booked demo with its own template and idempotency key", async () => {
+  const calls = [];
+  const notify = createQuoteNotifier(
+    { TYMO_QUOTE_NOTIFY_TO: "team@example.test", RESEND_API_KEY: "test-key" },
+    async (url, init) => {
+      calls.push(init);
+      return new Response("{}", { status: 200 });
+    },
+  );
+  assert.deepEqual(await notify(meeting), { sent: true, to: ["team@example.test"] });
+  assert.equal(calls[0].headers["Idempotency-Key"], `tymo-meeting-${meeting.id}`);
+  const body = JSON.parse(calls[0].body);
+  assert.equal(body.subject, "Demo booked: Example Fieldhouse, Tue Dec 8, 2:00 PM CT");
+  assert.deepEqual(body.to, ["team@example.test"], "the team only: Google invites the visitor");
+  assert.equal(body.reply_to, "avery@example.test");
 });

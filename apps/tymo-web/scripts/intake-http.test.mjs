@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { createIntakeHandler, isWebsite, renderIntakePage } from "./intake-http.mjs";
@@ -313,10 +312,23 @@ test("answers 503 when the database is missing or fails, in JSON and for native 
   assert.deepEqual(warn.mock.calls.map((call) => call.arguments), [["[quotes] Could not complete a demo request."]]);
 });
 
-test("renders the intake page with a retry id, the first-party action and native post states", async () => {
-  const source = await readFile(new URL("../company-intake.html", import.meta.url));
+/** The old company-intake.html form (replaced by the meeting scheduler; renderIntakePage still serves pages that have it). */
+const legacyIntakePage = Buffer.from([
+  "<main><div id=\"intake\">",
+  '<form id="company-form" class="intake-form" action="/api/intake" method="post">',
+  '<input type="hidden" name="_subject" value="Tymo demo request — company intake">',
+  '<label>Business name<input name="business" required maxlength="160"></label>',
+  '<button class="intake-submit" type="submit">Request my free demo <span aria-hidden="true">→</span></button>',
+  '<p class="intake-status" role="status" data-form-status hidden></p>',
+  "</form>",
+  '<div id="company-success" class="form-complete" hidden tabindex="-1"><h2>Demo request received.</h2><p>Thanks.</p></div>',
+  "</div></main>",
+].join("\n"));
+
+test("renders the intake page with a retry id, the first-party action and native post states", () => {
+  const source = legacyIntakePage;
   const formTag = '<form id="company-form" class="intake-form" action="/api/intake" method="post">';
-  assert.ok(source.toString().includes(formTag), "company-intake.html posts to /api/intake");
+  assert.ok(source.toString().includes(formTag), "the legacy page posts to /api/intake");
 
   const plain = renderIntakePage(source, null).toString();
   const retryInput = new RegExp(`${formTag}<input type="hidden" name="_request_id" value="([\\da-f-]{36})">`);

@@ -10,6 +10,7 @@
     "quotes:list": "node scripts/list-quotes.mjs"
   },
   "dependencies": {
+    "luxon": "^3.7.2",
     "pg": "^8.23.1"
   }
 }
