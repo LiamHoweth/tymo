@@ -47,6 +47,7 @@ in Railway variables. `.env.example` lists their names for local development.
 | `PAYMENTS_MODE`, `STRIPE_SECRET_KEY`, `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, `TYMO_FEE_BPS`, `TYMO_ALLOW_LIVE_PAYMENTS` | Payments. Set `PAYMENTS_MODE` explicitly on every booking service: in production, fake payments run only with `PAYMENTS_MODE=fake` or a demo flag (`TYMO_DEMO`, `TYMO_SEED_DEMO`, `TYMO_PUBLIC_PREVIEW`), otherwise payments stop with "Payments are not configured". Which service needs which: [docs/payments/RAILWAY_DEPLOYMENT.md](payments/RAILWAY_DEPLOYMENT.md#variables-by-service). `TYMO_FEE_BPS` defaults to 0 in production; `TYMO_ALLOW_LIVE_PAYMENTS=1` only in production |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Email delivery (outbox only when unset). The marketing service needs both to send request emails; `EMAIL_FROM` must be on a domain verified in Resend |
 | `TYMO_QUOTE_NOTIFY_TO` | Marketing service only. Comma-separated inboxes that get one clean email per new website request, with replies going to the requester |
+| `CLARITY_PROJECT_ID` | Marketing service only. Microsoft Clarity project id (Clarity → Settings → Overview); adds session recording to the public pages, never `/admin`. Unset means no recording. Not a secret |
 | `TYMO_SEED_DEMO=1` | Tymo services, demo only: seed Redbud into an empty database |
 | `TYMO_DEMO=1` | Private demo staff service only: one-tap sign-in to fictional accounts |
 | `TYMO_PUBLIC_PREVIEW=1` | Company website only. Keep sample fields, prices and availability visible and disable checkout |

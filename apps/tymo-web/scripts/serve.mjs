@@ -3,6 +3,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAdminHandler } from "./admin-http.mjs";
+import { addClarity, clarityProjectId } from "./clarity.mjs";
 import { createIntakeHandler, renderIntakePage } from "./intake-http.mjs";
 import { createQuoteHandler, renderQuotePage } from "./quote-http.mjs";
 import { openQuoteStore } from "./quote-store.mjs";
@@ -15,6 +16,7 @@ const quoteStore = databaseUrl ? openQuoteStore(databaseUrl) : null;
 const handleQuote = createQuoteHandler(quoteStore, Boolean(process.env.RAILWAY_ENVIRONMENT_ID));
 const handleIntake = createIntakeHandler(quoteStore, Boolean(process.env.RAILWAY_ENVIRONMENT_ID));
 const handleAdmin = createAdminHandler(quoteStore, { behindRailway: Boolean(process.env.RAILWAY_ENVIRONMENT_ID) });
+const clarityId = clarityProjectId();
 const publicPages = new Set([
   "/index.html", "/company-intake.html", "/faq.html",
   "/fonts.css", "/style.css", "/hero.css", "/product.css", "/lower.css", "/pages.css",
@@ -87,6 +89,7 @@ const server = createServer({ requestTimeout: 20_000, headersTimeout: 10_000, co
     let body = source;
     if (isQuotePage) body = renderQuotePage(source, query.get("quote"));
     if (isIntakePage) body = renderIntakePage(source, query.get("intake"));
+    if (extname(file) === ".html") body = addClarity(body, clarityId);
     res.writeHead(200, {
       "content-type": contentTypes[extname(file)],
       "content-length": body.length,
