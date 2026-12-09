@@ -103,7 +103,7 @@ have it.
 | `TYMO_MEETING_CALENDAR_ID` | optional | | | | Defaults to the host's `primary` calendar |
 | `TYMO_MEETING_HOST_NAME` | both | | | | The host's full name. Shown only after booking, on the confirmation and the manage page ("With …"); never with open times. Kept out of source because the repo is public |
 | `TYMO_MEETING_TIME_ZONE`, `TYMO_MEETING_HOURS` | both | | | | Host zone and working hours, for example `America/Chicago` and `mon-fri 09:00-17:00` (groups allowed: `mon-thu 09:00-17:00, fri 09:00-12:00`) |
-| `TYMO_MEETING_MINUTES`, `TYMO_MEETING_BUFFER`, `TYMO_MEETING_MAX_PER_DAY`, `TYMO_MEETING_NOTICE_HOURS`, `TYMO_MEETING_WINDOW_DAYS` | both | | | | Call length, buffer around busy times (minutes), calls per day, minimum notice (hours), days ahead. Planned defaults `30`, `15`, `6`, `12`, `30` |
+| `TYMO_MEETING_MINUTES`, `TYMO_MEETING_BUFFER`, `TYMO_MEETING_MAX_PER_DAY`, `TYMO_MEETING_NOTICE_HOURS`, `TYMO_MEETING_WINDOW_DAYS` | both | | | | Call length, buffer around busy times (minutes), calls per day, minimum notice (hours), days ahead. Planned defaults `15`, `15`, `6`, `12`, `30` |
 | `TYMO_API_CLIENTS` | | both | | | JSON list of company credentials (hashes only). Managed by `issue-company-key.mjs` |
 | `TYMO_API_URL` | | | both | both | Public `https://` URL of the Tymo project's `tymo-services` in the same environment |
 | `TYMO_API_KEY` | | | both | both | This app's own credential, set by `issue-company-key.mjs` |

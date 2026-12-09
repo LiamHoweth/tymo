@@ -25,7 +25,7 @@ test("defaults to the fake provider in local dev and tests", () => {
     provider: "fake",
     timeZone: "America/Chicago",
     hours: { 1: weekdays, 2: weekdays, 3: weekdays, 4: weekdays, 5: weekdays, 6: [], 7: [] },
-    minutes: 30,
+    minutes: 15,
     bufferMinutes: 15,
     maxPerDay: 6,
     noticeHours: 12,

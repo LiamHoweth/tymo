@@ -211,10 +211,10 @@
     return { day: weekdayShort(date), time: `${monthDay(date)} · ${timeIn(iso, zone)} ${zoneShort(zone, iso)}` };
   }
 
-  /** "30 minutes", from a booking's start and end. */
+  /** "15 minutes", from a booking's start and end. */
   function lengthWords(startsAt, endsAt) {
     const minutes = Math.round((Date.parse(endsAt) - Date.parse(startsAt)) / 60000);
-    return Number.isFinite(minutes) && minutes > 0 ? `${minutes} minutes` : '30 minutes';
+    return Number.isFinite(minutes) && minutes > 0 ? `${minutes} minutes` : '15 minutes';
   }
 
   /**

@@ -31,7 +31,7 @@ const dayNumbers = {
 
 /** Bounds for the whole-number settings: [variable, key, default, min, max]. */
 const numberSettings = [
-  ["TYMO_MEETING_MINUTES", "minutes", 30, 15, 120],
+  ["TYMO_MEETING_MINUTES", "minutes", 15, 15, 120],
   ["TYMO_MEETING_BUFFER", "bufferMinutes", 15, 0, 120],
   ["TYMO_MEETING_MAX_PER_DAY", "maxPerDay", 6, 1, 50],
   ["TYMO_MEETING_NOTICE_HOURS", "noticeHours", 12, 0, 336],
