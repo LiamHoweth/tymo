@@ -18,13 +18,14 @@ const handleIntake = createIntakeHandler(quoteStore, Boolean(process.env.RAILWAY
 const handleAdmin = createAdminHandler(quoteStore, { behindRailway: Boolean(process.env.RAILWAY_ENVIRONMENT_ID) });
 const clarityId = clarityProjectId();
 const publicPages = new Set([
-  "/index.html", "/company-intake.html", "/faq.html",
-  "/fonts.css", "/style.css", "/hero.css", "/product.css", "/lower.css", "/pages.css",
+  "/index.html", "/company-intake.html", "/faq.html", "/pricing.html",
+  "/fonts.css", "/style.css", "/hero.css", "/product.css", "/lower.css", "/pages.css", "/pricing.css",
   "/hero.js", "/product.js", "/demo.js", "/strip.js",
   "/assets/barlowcondensed-LICENSE.txt", "/assets/dmsans-LICENSE.txt", "/assets/chivo-LICENSE.txt",
 ]);
 const redirects = new Map([
   ["/faq", "/faq.html"],
+  ["/pricing", "/pricing.html"],
   ["/company-intake", "/company-intake.html"],
   ["/demo", "/company-intake.html"],
 ]);

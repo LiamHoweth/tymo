@@ -60,3 +60,7 @@ button { cursor: pointer; }
  .foot-row { flex-wrap: wrap; padding-block: 1.5rem; gap: 1.2rem; justify-content: space-between; }
  .foot-links { flex-basis: 100%; margin-left: 0; }
 }
+@media(max-width: 420px) {
+ .header-links { gap: .7rem; }
+ .header-demo { padding-inline: .85rem; }
+}
