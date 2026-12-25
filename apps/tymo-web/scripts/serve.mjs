@@ -38,13 +38,14 @@ const meetingStore = quoteStore ?? (meetingConfig?.provider === "fake" ? createM
 const meetings = createMeetingHandler({ store: meetingStore, provider: meetingProvider, config: meetingConfig, behindRailway });
 
 const publicPages = new Set([
-  "/index.html", "/company-intake.html", "/faq.html",
-  "/fonts.css", "/style.css", "/hero.css", "/product.css", "/lower.css", "/pages.css", "/schedule.css",
+  "/index.html", "/company-intake.html", "/faq.html", "/pricing.html",
+  "/fonts.css", "/style.css", "/hero.css", "/product.css", "/lower.css", "/pages.css", "/schedule.css", "/pricing.css",
   "/hero.js", "/product.js", "/strip.js", "/schedule.js",
   "/assets/barlowcondensed-LICENSE.txt", "/assets/dmsans-LICENSE.txt", "/assets/chivo-LICENSE.txt",
 ]);
 const redirects = new Map([
   ["/faq", "/faq.html"],
+  ["/pricing", "/pricing.html"],
   ["/company-intake", "/company-intake.html"],
   ["/demo", "/company-intake.html"],
 ]);
