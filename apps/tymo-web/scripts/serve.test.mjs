@@ -55,6 +55,8 @@ test("serves the redesigned pages, styles, photos and font license", async (t) =
     ["/", "text/html; charset=utf-8"],
     ["/company-intake.html", "text/html; charset=utf-8"],
     ["/faq.html", "text/html; charset=utf-8"],
+    ["/pricing.html", "text/html; charset=utf-8"],
+    ["/pricing.css", "text/css; charset=utf-8"],
     ["/pages.css", "text/css; charset=utf-8"],
     ["/schedule.css", "text/css; charset=utf-8"],
     ["/schedule.js", "text/javascript; charset=utf-8"],
@@ -118,6 +120,7 @@ test("redirects the short paths", async (t) => {
   const base = await startSite(t);
   for (const [path, location] of [
     ["/faq", "/faq.html"],
+    ["/pricing", "/pricing.html"],
     ["/company-intake", "/company-intake.html"],
     ["/demo", "/company-intake.html"],
     ["/demo?ref=card", "/company-intake.html?ref=card"],
