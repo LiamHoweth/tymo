@@ -36,7 +36,7 @@
 
 .compare { margin-top: clamp(3.5rem, 7vw, 7rem); scroll-margin-top: 1.5rem; }
 .compare h2, .pricing-close h2 { margin: 0; font-size: clamp(2.3rem, 4.4vw, 4.2rem); font-weight: 600; line-height: 1; letter-spacing: -.065em; }
-.compare-scroll { margin-top: 1.6rem; overflow-x: auto; }
+.compare-scroll { position: relative; margin-top: 1.6rem; overflow-x: auto; }
 .compare table { width: 100%; min-width: 44rem; border-collapse: collapse; font-size: .94rem; }
 .compare th, .compare td { padding: .8rem 1rem .8rem 0; border-bottom: 1px solid #cdc8be; text-align: left; vertical-align: middle; }
 .compare td, .compare thead th + th { width: 16.25%; }
