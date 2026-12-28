@@ -18,6 +18,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { DateTime, IANAZone } from "luxon";
 import { FormRequestError, createRateLimiter, formResult, readTextForm, sameOrigin, sendJson } from "./form-http.mjs";
 import { uuidV4, validateAnswers, validateContact } from "./intake-http.mjs";
+import { createVisitorConfirmation } from "./meeting-messages.mjs";
 import { createQuoteNotifier, emailAndRecord, meetingAnswers, websiteHref } from "./quote-notify.mjs";
 
 const bodyLimit = 64 * 1024;
@@ -148,6 +149,7 @@ const publicMeeting = (meeting, hostName = null) => ({
  * store: openQuoteStore or createMemoryMeetingStore (quote-store.mjs).
  * provider: createMeetingProvider (meeting-google.mjs). config: meetingConfigFromEnv.
  * notify: quote-notify.mjs's notifier (null turns team emails off).
+ * confirm: meeting-messages.mjs's confirmation email to the visitor (null turns it off).
  * now: the clock. env: for the site's public address in the event's manage link.
  * engine: the slot functions of meeting-slots.mjs (loaded on first use when omitted).
  */
@@ -157,6 +159,7 @@ export function createMeetingHandler({
   config = null,
   behindRailway = false,
   notify = createQuoteNotifier(),
+  confirm = createVisitorConfirmation(),
   now = () => new Date(),
   env = process.env,
   engine = null,
@@ -370,6 +373,11 @@ export function createMeetingHandler({
     void emailAndRecord(store, notify, {
       ...booking, kind: "demo_meeting", endsAt, meetUrl: event.meetUrl, hostTimeZone: config.timeZone, manageUrl: manageLink,
     });
+    // So does the visitor's confirmation.
+    if (confirm) {
+      void Promise.resolve(confirm({ ...booking, endsAt, meetUrl: event.meetUrl, manageUrl: manageLink, hostName: config.hostName ?? null }))
+        .catch(() => console.warn("[meetings] Could not send a confirmation email."));
+    }
     return { status: 201, body };
   }
 

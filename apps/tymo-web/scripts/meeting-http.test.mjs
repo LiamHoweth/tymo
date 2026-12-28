@@ -664,3 +664,26 @@ test("behind Railway without a public URL, the invite carries no manage link bui
   assert.ok(!provider.calls.createEvent[0].description.includes("evil.example"));
   assert.ok(!provider.calls.createEvent[0].description.includes("/meeting/"));
 });
+
+test("sends the visitor one confirmation per booking, and a failed one never fails the booking", async (t) => {
+  const confirmed = [];
+  const meetings = createMeetingHandler({
+    store: createMemoryMeetingStore({ now: () => new Date(start) }), provider: fakeProvider(), config, notify: null,
+    confirm: async (meeting) => { confirmed.push(meeting); throw new Error("mail down"); },
+    now: () => new Date(start), env: { TYMO_WEB_URL: "https://example.test" }, engine,
+  });
+  const server = createServer((request, response) => meetings.handle(request, response, request.url));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const post = (extra) => fetch(`http://127.0.0.1:${server.address().port}/api/meetings`, {
+    method: "POST", headers: { accept: "application/json" }, body: new URLSearchParams({ ...fields, _request_id: requestId, ...extra }),
+  });
+  assert.equal((await post({ slot_start: "" })).status, 400);
+  assert.equal(confirmed.length, 0);
+  assert.equal((await post()).status, 201);
+  assert.equal((await post()).status, 201);
+  assert.equal(confirmed.length, 1);
+  assert.equal(confirmed[0].email, "avery@example.test");
+  assert.match(confirmed[0].manageUrl, /^https:\/\/example\.test\/meeting\//);
+});
