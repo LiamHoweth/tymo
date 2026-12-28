@@ -64,9 +64,11 @@
 }
 @media (max-width: 740px) {
  .pricing-intro h1 { font-size: clamp(2.7rem, 10.5vw, 4.4rem); }
- .compare table { font-size: .9rem; }
- .compare tbody th[scope="row"] { position: sticky; left: 0; z-index: 1; min-width: 10.5rem; max-width: 10.5rem; background: #f8f6ef; }
+ .compare table { min-width: 38rem; table-layout: fixed; font-size: .9rem; }
+ .compare td, .compare thead th + th { width: auto; }
+ .compare tbody th[scope="row"] { position: sticky; left: 0; z-index: 1; background: #f8f6ef; }
  .compare thead th { position: static; }
+ .compare thead th:first-child { position: sticky; left: 0; width: 9.5rem; }
 }
 @media (max-width: 600px) {
  .plans { grid-template-columns: 1fr; }
