@@ -326,9 +326,10 @@ password or secret signs everyone out.
 Each new request is also emailed to the inboxes in `TYMO_QUOTE_NOTIFY_TO`,
 with a link to `/admin`. A demo booking email ("Demo booked: <business>,
 <day and time in the host zone>") goes out once Google confirms the event, and
-lists the Meet link and each written answer under its question. It goes to
-the team only: Google sends the prospect the calendar invite, and
-reschedules and cancellations come from the prospect's manage link
+lists the Meet link and each written answer under its question. Google sends
+the prospect the calendar invite, and Tymo emails them a confirmation with
+the same `RESEND_API_KEY` and `EMAIL_FROM` (replies go to
+`TYMO_MEETING_HOST_EMAIL`). Reschedules and cancellations come from the prospect's manage link
 (`/meeting/<token>`). A legacy intake email lists the name, business,
 email, website and received time, then each answer; a quote email lists
 the name, business, type, email, phone and notes. Sending needs
